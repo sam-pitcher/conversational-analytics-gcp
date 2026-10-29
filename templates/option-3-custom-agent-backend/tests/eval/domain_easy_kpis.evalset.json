@@ -1,0 +1,38 @@
+{
+  "agent_name": "conversational_analytics_orchestrator",
+  "suite_description": "Golden KPI & Two-Tier Business Glossary evaluation suite (TDD §8.1.3)",
+  "eval_cases": [
+    {
+      "eval_id": "easy_kpi_01_aov_by_brand",
+      "user_prompt": "What was our Average Order Value (AOV) across top 5 brands last month?",
+      "expected_tool_use": [
+        "search_knowledge_catalog_assets",
+        "lookup_knowledge_catalog_context",
+        "run_sql_query"
+      ],
+      "expected_sql_contains": [
+        "SUM(item_price_in_eur) / COUNT(DISTINCT order_id)",
+        "order_status = 'COMPLETED'",
+        "is_return = false"
+      ],
+      "tool_trajectory_avg_score": 1.0,
+      "response_match_score": 0.95
+    },
+    {
+      "eval_id": "easy_kpi_02_monthly_revenue_chart",
+      "user_prompt": "Plot monthly net revenue for the last 6 months as a bar chart.",
+      "expected_tool_use": [
+        "search_knowledge_catalog_assets",
+        "lookup_knowledge_catalog_context",
+        "run_sql_query",
+        "generate_echarts_config"
+      ],
+      "expected_sql_contains": [
+        "DATE_TRUNC",
+        "curated_analytics"
+      ],
+      "tool_trajectory_avg_score": 1.0,
+      "response_match_score": 0.92
+    }
+  ]
+}

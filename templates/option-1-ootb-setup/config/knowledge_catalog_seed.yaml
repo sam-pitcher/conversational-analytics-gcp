@@ -1,0 +1,248 @@
+# ==============================================================================
+# Google Cloud Knowledge Catalog Bootstrap Seed Specification (2026 Best Practices)
+# ==============================================================================
+# Reusable across Option 1 (OOTB), Option 2 (CA API), and Option 3 (Custom ADK).
+# Aligned with official Google Cloud Knowledge Catalog documentation:
+#   - https://docs.cloud.google.com/knowledge-catalog/docs/about-context
+#   - https://docs.cloud.google.com/knowledge-catalog/docs/establish-foundational-data-context
+#   - https://docs.cloud.google.com/knowledge-catalog/docs/context-sets
+#   - https://docs.cloud.google.com/knowledge-catalog/docs/retrieve-data-context
+#   - https://docs.cloud.google.com/knowledge-catalog/docs/use-remote-mcp
+#
+# Covers all 5 pillars of Knowledge Catalog readiness for Conversational Analytics:
+#   1. Custom Governance Aspect Types (`data-asset-context` / `official-data-product-spec`)
+#      + Table-Level `guidelines`, `overview`, and `contacts` Aspects on BigQuery tables.
+#   2. Two-Tier Federated Business Glossaries (Global Enterprise + Local Domain)
+#      with Glossary Categories, Terms enforcing the 4-part [SQL MAPPING RULE] block,
+#      and Column-to-Term Entry Links (`entryLinkTypes/definition`).
+#   3. Regional Knowledge Studio Context Sets (`EntryGroup.type = "context-set"`,
+#      resource URI: `projects/{project}/locations/{location}/entryGroups/{id}`)
+#      packaging the 4 official entry conventions:
+#        - `concepts_*` (`entryType: generic`, `dataplex-types.global.glossary-term-aspect`)
+#        - `documents_*` (`entryType: document`, `dataplex-types.global.overview`)
+#        - `query-templates_*` (`entryType: query-template`, `dataplex-types.global.query-template`)
+#        - `semantic-models_*` (`entryType: semantic-model`, `dataplex-types.global.semantic-model`)
+#   4. Automated Context Generation (Lightweight Data Profile Scans + Auto Data Quality
+#      Scans with `publish_to_dataplex_catalog: true`, plus BigQuery Data Insights).
+#   5. Enterprise Scale (Data Domains, Data Products for BigQuery + Looker Core,
+#      and dbt Core/Fusion/MetricFlow metadata connector).
+
+project_id: "your-gcp-data-project-id"
+location: "us-central1"
+
+# ------------------------------------------------------------------------------
+# 1. Custom Governance Aspect Types & Table-Level Foundational Context Aspects
+# ------------------------------------------------------------------------------
+aspect_types:
+  - aspect_type_id: "data-asset-context"
+    display_name: "Enterprise Data Asset Context & Certification"
+    description: "Structured governance & certification metadata surfaced by lookupContext to Conversational Analytics agents."
+    metadata_template:
+      type: "record"
+      name: "DataAssetContext"
+      record_fields:
+        - name: "is_certified"
+          type: "bool"
+          index: 1
+          annotations:
+            display_name: "Certified for Conversational Analytics"
+            description: "Whether this table/view is verified as a single source of truth for AI agents."
+        - name: "data_steward"
+          type: "string"
+          index: 2
+          annotations:
+            display_name: "Data Steward Email"
+        - name: "data_sensitivity"
+          type: "enum"
+          index: 3
+          enum_values: ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED_PII"]
+        - name: "product_tier"
+          type: "enum"
+          index: 4
+          enum_values: ["GOLD_CERTIFIED", "SILVER_CURATED", "BRONZE_RAW"]
+        - name: "agent_guidelines"
+          type: "string"
+          index: 5
+          annotations:
+            display_name: "AI Agent Query Guidelines"
+            description: "Mandatory partition filters, join rules, and caveats injected into lookupContext."
+
+table_context_aspects:
+  - table_fqn: "bigquery:your-gcp-data-project-id.curated_analytics.fact_order_items"
+    entry_name: "projects/your-gcp-data-project-id/locations/us-central1/entryGroups/@bigquery/entries/bigquery.googleapis.com/projects/your-gcp-data-project-id/datasets/curated_analytics/tables/fact_order_items"
+    overview_markdown: |
+      # Fact Order Items (`curated_analytics.fact_order_items`)
+      Authoritative line-item transaction fact table for eCommerce customer orders.
+      - **Grain**: One row per `order_item_id` within an `order_id`.
+      - **Partitioning**: Partitioned by `created_date` (DATE) and clustered by `status`, `product_id`.
+    guidelines: |
+      - Always filter by `created_date` to optimize BigQuery query costs due to date partitioning.
+      - Exclude `status IN ('Cancelled', 'Returned')` when computing Net Recognized Revenue (NRR) or Average Order Value (AOV).
+      - Join to `dim_products` on `product_id` and `dim_customers` on `user_id`.
+    contacts:
+      - role: "STEWARD"
+        name: "Commerce Analytics Engineering"
+        email: "commerce-data-stewards@example.com"
+    governance_aspect:
+      aspect_type_id: "data-asset-context"
+      data:
+        is_certified: true
+        data_steward: "commerce-data-stewards@example.com"
+        data_sensitivity: "INTERNAL"
+        product_tier: "GOLD_CERTIFIED"
+        agent_guidelines: "Always filter by created_date partition and exclude Cancelled/Returned orders for revenue metrics."
+
+# ------------------------------------------------------------------------------
+# 2. Two-Tier Federated Business Glossaries + Categories + Column Entry Links
+# ------------------------------------------------------------------------------
+glossaries:
+  - glossary_id: "enterprise-global-glossary"
+    tier: "GLOBAL"
+    display_name: "Enterprise Global Finance, Purchasing & Supply Chain Glossary"
+    description: "Authoritative corporate KPI definitions governed by Central Data Governance."
+    categories:
+      - category_id: "finance_and_revenue_metrics"
+        display_name: "Finance & Revenue Metrics"
+        description: "Corporate revenue recognition and top-line financial KPIs."
+      - category_id: "procurement_and_supply_chain_metrics"
+        display_name: "Procurement & Supply Chain Metrics"
+        description: "Direct/indirect procurement variance and supplier delivery KPIs."
+    terms:
+      - term_id: "net_recognized_revenue"
+        category_id: "finance_and_revenue_metrics"
+        display_name: "Net Recognized Revenue (NRR)"
+        synonyms: ["net revenue", "recognized revenue", "net sales", "NRR"]
+        description: |
+          Total realized revenue from completed customer orders after promotional discounts, excluding cancelled and returned items.
+          [SQL MAPPING RULE]
+          1. Formula: SUM(fact_order_items.sale_price - COALESCE(fact_order_items.discount_amount, 0))
+          2. Mandatory Filter: fact_order_items.status NOT IN ('Cancelled', 'Returned')
+          3. Grouping: Default time grain is DATE_TRUNC(fact_order_items.created_date, MONTH)
+          4. Disambiguation: Never use gross_item_value when the user asks for revenue or net sales.
+
+      - term_id: "purchase_price_variance"
+        category_id: "procurement_and_supply_chain_metrics"
+        display_name: "Purchase Price Variance (PPV)"
+        synonyms: ["PPV", "procurement price variance", "material cost variance"]
+        description: |
+          Variance between standard baseline unit cost and actual purchase order unit price multiplied by received quantity.
+          [SQL MAPPING RULE]
+          1. Formula: SUM((fact_po_receipts.actual_unit_price - fact_po_receipts.standard_unit_cost) * fact_po_receipts.received_qty)
+          2. Mandatory Filter: fact_po_receipts.receipt_status = 'ACCEPTED'
+          3. Grouping: dim_suppliers.supplier_name, dim_materials.commodity_group, or DATE_TRUNC(fact_po_receipts.Posting_date, MONTH)
+          4. Disambiguation: Negative PPV indicates favorable cost savings below standard cost; positive PPV indicates unfavorable cost overrun.
+
+      - term_id: "on_time_in_full"
+        category_id: "procurement_and_supply_chain_metrics"
+        display_name: "On-Time In-Full (OTIF)"
+        synonyms: ["OTIF", "supplier delivery performance", "perfect order fulfillment"]
+        description: |
+          Percentage of orders delivered both on or before the requested delivery date and with 100% of ordered quantity received undamaged.
+          [SQL MAPPING RULE]
+          1. Formula: SAFE_DIVIDE(COUNTIF(is_on_time = TRUE AND is_in_full = TRUE), COUNT(DISTINCT shipment_id))
+          2. Mandatory Filter: shipment_status NOT IN ('Cancelled', 'Draft')
+          3. Grouping: dim_suppliers.supplier_name, plant_region, or DATE_TRUNC(delivery_date, MONTH)
+          4. Disambiguation: Always compute OTIF at the shipment/order level rather than summing individual line items without grouping.
+
+  - glossary_id: "commerce-domain-glossary"
+    tier: "LOCAL_DOMAIN"
+    display_name: "Commerce & Merchandising Departmental Glossary"
+    description: "Departmental merchandising, basket, and customer retention KPIs."
+    categories:
+      - category_id: "merchandising_and_basket_kpis"
+        display_name: "Merchandising & Basket KPIs"
+        description: "Order basket size, conversion, and merchandising performance metrics."
+    terms:
+      - term_id: "average_order_value"
+        category_id: "merchandising_and_basket_kpis"
+        display_name: "Average Order Value (AOV)"
+        synonyms: ["AOV", "average basket size", "mean order value"]
+        description: |
+          Average net revenue generated per distinct completed customer order.
+          [SQL MAPPING RULE]
+          1. Formula: SAFE_DIVIDE(SUM(fact_order_items.sale_price - COALESCE(fact_order_items.discount_amount, 0)), COUNT(DISTINCT fact_order_items.order_id))
+          2. Mandatory Filter: fact_order_items.status NOT IN ('Cancelled', 'Returned')
+          3. Grouping: dim_products.category or DATE_TRUNC(fact_order_items.created_date, MONTH)
+          4. Disambiguation: Divide by COUNT(DISTINCT order_id), never by line-item row count COUNT(*).
+
+# Column-to-Glossary-Term & Schema-Join Entry Links surfaced by `lookupContext(view="STANDARD")` and `lookup_entry_links`
+entry_links:
+  - entry_link_id: "link-nrr-to-sale-price-col"
+    entry_link_type: "projects/dataplex-types/locations/global/entryLinkTypes/definition"
+    source_entry: "projects/your-gcp-data-project-id/locations/us-central1/entryGroups/@dataplex/entries/projects/your-gcp-data-project-id/locations/us-central1/glossaries/enterprise-global-glossary/terms/net_recognized_revenue"
+    target_entry: "projects/your-gcp-data-project-id/locations/us-central1/entryGroups/@bigquery/entries/bigquery.googleapis.com/projects/your-gcp-data-project-id/datasets/curated_analytics/tables/fact_order_items"
+    target_column_path: "Schema.sale_price"
+  - entry_link_id: "link-aov-to-order-id-col"
+    entry_link_type: "projects/dataplex-types/locations/global/entryLinkTypes/definition"
+    source_entry: "projects/your-gcp-data-project-id/locations/us-central1/entryGroups/@dataplex/entries/projects/your-gcp-data-project-id/locations/us-central1/glossaries/commerce-domain-glossary/terms/average_order_value"
+    target_entry: "projects/your-gcp-data-project-id/locations/us-central1/entryGroups/@bigquery/entries/bigquery.googleapis.com/projects/your-gcp-data-project-id/datasets/curated_analytics/tables/fact_order_items"
+    target_column_path: "Schema.order_id"
+
+# ------------------------------------------------------------------------------
+# 3. Regional Knowledge Studio Context Sets (`EntryGroup.type = "context-set"`)
+# ------------------------------------------------------------------------------
+context_sets:
+  - context_set_id: "commerce-and-supply-chain-context"
+    entry_group_type: "context-set"
+    display_name: "Commerce, Finance & Supply Chain Certified Context Set"
+    description: "Regional Knowledge Studio Context Set (EntryGroup.type='context-set') grounding Option 1, Option 2, and Option 3 agents."
+    linked_data_product: "projects/your-gcp-data-project-id/locations/us-central1/dataProducts/gold-commerce-supply-chain"
+    entries:
+      concepts:
+        - entry_id: "concepts_net_recognized_revenue"
+          entry_type: "generic"
+          aspect_type: "dataplex-types.global.glossary-term-aspect"
+          definition: "Realized revenue after discounts excluding Cancelled and Returned orders."
+        - entry_id: "concepts_purchase_price_variance"
+          entry_type: "generic"
+          aspect_type: "dataplex-types.global.glossary-term-aspect"
+          definition: "SUM((actual_unit_price - standard_unit_cost) * received_qty) for ACCEPTED receipts."
+        - entry_id: "concepts_on_time_in_full"
+          entry_type: "generic"
+          aspect_type: "dataplex-types.global.glossary-term-aspect"
+          definition: "Share of non-cancelled shipments delivered both on-time and in-full."
+      documents:
+        - entry_id: "documents_return_and_fiscal_policy_rules"
+          entry_type: "document"
+          aspect_type: "dataplex-types.global.overview"
+          content: "## Return & Fiscal Policy Rules\nExclude items marked FINAL_SALE or DAMAGED_IN_TRANSIT from standard return rates, and exclude Cancelled/Returned orders from Net Recognized Revenue."
+      query_templates:
+        - entry_id: "query-templates_monthly_net_revenue"
+          entry_type: "query-template"
+          aspect_type: "dataplex-types.global.query-template"
+          intent: "What is our monthly Net Recognized Revenue over the requested period?"
+          parameters:
+            - name: "months_back"
+              type: "INTEGER"
+          query: "SELECT DATE_TRUNC(created_date, MONTH) AS order_month, ROUND(SUM(sale_price - COALESCE(discount_amount, 0)), 2) AS net_recognized_revenue FROM `curated_analytics.fact_order_items` WHERE status NOT IN ('Cancelled', 'Returned') AND created_date >= DATE_SUB(CURRENT_DATE(), INTERVAL @months_back MONTH) GROUP BY 1 ORDER BY 1 DESC"
+      semantic_models:
+        - entry_id: "semantic-models_commerce_star_schema"
+          entry_type: "semantic-model"
+          aspect_type: "dataplex-types.global.semantic-model"
+          entities: ["fact_order_items", "dim_products", "dim_customers"]
+          relationships:
+            - sourceEntity: "fact_order_items"
+              foreignKey: "product_id"
+              targetEntity: "dim_products"
+              primaryKey: "product_id"
+              type: "MANY_TO_ONE"
+            - sourceEntity: "fact_order_items"
+              foreignKey: "user_id"
+              targetEntity: "dim_customers"
+              primaryKey: "user_id"
+              type: "MANY_TO_ONE"
+
+# ------------------------------------------------------------------------------
+# 4. Automated Scans & Insights (Required so lookupContext includes stats/joins)
+# ------------------------------------------------------------------------------
+data_scans_and_insights:
+  enable_lightweight_data_profiling: true
+  publish_profile_to_dataplex_catalog: true
+  enable_auto_data_quality: true
+  publish_quality_to_dataplex_catalog: true
+  enable_bigquery_data_insights: true
+  enable_looker_core_catalog_and_lineage_sync: true
+  target_tables:
+    - "your-gcp-data-project-id.curated_analytics.fact_order_items"
+    - "your-gcp-data-project-id.curated_analytics.dim_products"
+    - "your-gcp-data-project-id.curated_analytics.dim_customers"

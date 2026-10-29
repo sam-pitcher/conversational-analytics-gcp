@@ -1,0 +1,186 @@
+# ==============================================================================
+# Google Cloud Knowledge Catalog Seed for `thelook_ecommerce` (BigQuery + Looker)
+# ==============================================================================
+# Ready-to-run Knowledge Catalog seed for testing Option 1, Option 2, and Option 3
+# against the `thelook_ecommerce` dataset (`order_items`, `orders`, `products`, `users`).
+#
+# Run dry-run validation:
+#   python3 scripts/bootstrap_knowledge_catalog.py --config config/thelook_ecommerce_seed.yaml --project-id your-gcp-project-id --location us-central1
+#
+# Apply live to Knowledge Catalog:
+#   python3 scripts/bootstrap_knowledge_catalog.py --config config/thelook_ecommerce_seed.yaml --project-id your-gcp-project-id --location us-central1 --apply
+
+project_id: "your-gcp-project-id"
+location: "us-central1"
+
+aspect_types:
+  - aspect_type_id: "data-asset-context"
+    display_name: "Enterprise Data Asset Context & Certification"
+    description: "Structured governance & certification metadata surfaced by lookupContext to Conversational Analytics agents."
+    metadata_template:
+      type: "record"
+      name: "DataAssetContext"
+      record_fields:
+        - name: "is_certified"
+          type: "bool"
+          index: 1
+          annotations:
+            display_name: "Certified for Conversational Analytics"
+        - name: "data_steward"
+          type: "string"
+          index: 2
+          annotations:
+            display_name: "Data Steward Email"
+        - name: "data_sensitivity"
+          type: "enum"
+          index: 3
+          enum_values: ["PUBLIC", "INTERNAL", "CONFIDENTIAL", "RESTRICTED_PII"]
+        - name: "product_tier"
+          type: "enum"
+          index: 4
+          enum_values: ["GOLD_CERTIFIED", "SILVER_CURATED", "BRONZE_RAW"]
+        - name: "agent_guidelines"
+          type: "string"
+          index: 5
+          annotations:
+            display_name: "AI Agent Query Guidelines"
+
+glossaries:
+  - glossary_id: "thelook-ecommerce-glossary"
+    tier: "GLOBAL"
+    display_name: "TheLook eCommerce Official KPI & Merchandising Glossary"
+    description: "Authoritative business definitions and SQL mapping rules for TheLook eCommerce."
+    categories:
+      - category_id: "revenue_and_margin_kpis"
+        display_name: "Revenue & Margin KPIs"
+        description: "Realized sales, gross margin, and basket size metrics."
+      - category_id: "fulfillment_and_retention_kpis"
+        display_name: "Fulfillment & Customer Retention KPIs"
+        description: "Return rates, order status definitions, and customer cohort metrics."
+    terms:
+      - term_id: "net_recognized_revenue"
+        category_id: "revenue_and_margin_kpis"
+        display_name: "Net Recognized Revenue (NRR)"
+        synonyms: ["net revenue", "recognized revenue", "net sales", "realized revenue"]
+        description: |
+          Total realized revenue from customer order items excluding Cancelled and Returned items.
+          [SQL MAPPING RULE]
+          1. Formula: SUM(order_items.sale_price)
+          2. Mandatory Filter: order_items.status NOT IN ('Cancelled', 'Returned')
+          3. Grouping: DATE_TRUNC(DATE(order_items.created_at), MONTH) or products.category
+          4. Disambiguation: Always exclude Cancelled and Returned order items unless the user explicitly asks for Gross Order Value (GOV).
+
+      - term_id: "gross_margin"
+        category_id: "revenue_and_margin_kpis"
+        display_name: "Gross Margin ($ and %)"
+        synonyms: ["gross profit", "margin", "product margin", "gross margin percentage"]
+        description: |
+          Realized revenue minus product cost on completed/non-cancelled order items.
+          [SQL MAPPING RULE]
+          1. Formula: SUM(order_items.sale_price - products.cost) and SAFE_DIVIDE(SUM(order_items.sale_price - products.cost), SUM(order_items.sale_price))
+          2. Mandatory Filter: order_items.status NOT IN ('Cancelled', 'Returned')
+          3. Grouping: products.category, products.brand, or DATE_TRUNC(DATE(order_items.created_at), MONTH)
+          4. Disambiguation: Join `order_items.product_id = products.id` (or `order_items.inventory_item_id = inventory_items.id`).
+
+      - term_id: "average_order_value"
+        category_id: "revenue_and_margin_kpis"
+        display_name: "Average Order Value (AOV)"
+        synonyms: ["AOV", "average basket size", "mean order value"]
+        description: |
+          Average realized revenue per distinct non-cancelled/non-returned order.
+          [SQL MAPPING RULE]
+          1. Formula: SAFE_DIVIDE(SUM(order_items.sale_price), COUNT(DISTINCT order_items.order_id))
+          2. Mandatory Filter: order_items.status NOT IN ('Cancelled', 'Returned')
+          3. Grouping: products.department, users.country, or DATE_TRUNC(DATE(order_items.created_at), MONTH)
+          4. Disambiguation: Always divide by COUNT(DISTINCT order_items.order_id), never by COUNT(*) of order_items rows.
+
+      - term_id: "item_return_rate"
+        category_id: "fulfillment_and_retention_kpis"
+        display_name: "Item Return Rate (%)"
+        synonyms: ["return rate", "refund rate", "customer return percentage"]
+        description: |
+          Share of non-cancelled order items that were subsequently returned by the customer.
+          [SQL MAPPING RULE]
+          1. Formula: SAFE_DIVIDE(COUNTIF(order_items.status = 'Returned'), COUNTIF(order_items.status != 'Cancelled'))
+          2. Mandatory Filter: order_items.status != 'Cancelled'
+          3. Grouping: products.category, products.brand, or users.traffic_source
+          4. Disambiguation: Exclude Cancelled items from the denominator when calculating return rate.
+
+context_sets:
+  - context_set_id: "thelook-ecommerce-context"
+    entry_group_type: "context-set"
+    display_name: "TheLook eCommerce Certified Context Set"
+    description: "Regional Knowledge Studio Context Set (EntryGroup.type='context-set') grounding Option 1, Option 2, and Option 3 agents on TheLook eCommerce."
+    linked_data_product: "projects/your-gcp-project-id/locations/us-central1/dataProducts/thelook-ecommerce-gold"
+    entries:
+      concepts:
+        - entry_id: "concepts_net_recognized_revenue"
+          entry_type: "generic"
+          aspect_type: "dataplex-types.global.glossary-term-aspect"
+          definition: "SUM(order_items.sale_price) where order_items.status NOT IN ('Cancelled', 'Returned')."
+        - entry_id: "concepts_gross_margin"
+          entry_type: "generic"
+          aspect_type: "dataplex-types.global.glossary-term-aspect"
+          definition: "SUM(order_items.sale_price - products.cost) joined on order_items.product_id = products.id where status NOT IN ('Cancelled', 'Returned')."
+        - entry_id: "concepts_average_order_value"
+          entry_type: "generic"
+          aspect_type: "dataplex-types.global.glossary-term-aspect"
+          definition: "SAFE_DIVIDE(SUM(order_items.sale_price), COUNT(DISTINCT order_items.order_id)) where status NOT IN ('Cancelled', 'Returned')."
+      documents:
+        - entry_id: "documents_thelook_revenue_and_return_rules"
+          entry_type: "document"
+          aspect_type: "dataplex-types.global.overview"
+          content: |
+            ## TheLook eCommerce Revenue & Return Governance Rules
+            1. **Net Recognized Revenue (NRR)**: Always filter `order_items.status NOT IN ('Cancelled', 'Returned')`.
+            2. **Average Order Value (AOV)**: Divide realized revenue by `COUNT(DISTINCT order_items.order_id)`, never by line-item row count.
+            3. **Looker vs BigQuery Mapping**:
+               - Looker Explore: `thelook::order_items` (`order_items.total_sale_price`, `order_items.average_sale_price`, `products.category`, `products.brand`).
+               - BigQuery Tables: `bigquery-public-data.thelook_ecommerce.order_items`, `orders`, `products`, `users`, `inventory_items`.
+      query_templates:
+        - entry_id: "query-templates_monthly_net_revenue_by_category"
+          entry_type: "query-template"
+          aspect_type: "dataplex-types.global.query-template"
+          intent: "What is our monthly Net Recognized Revenue and AOV by product category?"
+          parameters:
+            - name: "months_back"
+              type: "INTEGER"
+          query: |
+            SELECT
+              DATE_TRUNC(DATE(oi.created_at), MONTH) AS order_month,
+              p.category AS product_category,
+              ROUND(SUM(oi.sale_price), 2) AS net_recognized_revenue,
+              ROUND(SAFE_DIVIDE(SUM(oi.sale_price), COUNT(DISTINCT oi.order_id)), 2) AS average_order_value,
+              COUNT(DISTINCT oi.order_id) AS completed_orders
+            FROM `bigquery-public-data.thelook_ecommerce.order_items` AS oi
+            INNER JOIN `bigquery-public-data.thelook_ecommerce.products` AS p
+              ON oi.product_id = p.id
+            WHERE oi.status NOT IN ('Cancelled', 'Returned')
+            GROUP BY 1, 2
+            ORDER BY 1 DESC, 3 DESC
+      semantic_models:
+        - entry_id: "semantic-models_thelook_ecommerce_star_schema"
+          entry_type: "semantic-model"
+          aspect_type: "dataplex-types.global.semantic-model"
+          entities: ["order_items", "orders", "products", "users", "inventory_items"]
+          relationships:
+            - sourceEntity: "order_items"
+              foreignKey: "order_id"
+              targetEntity: "orders"
+              primaryKey: "order_id"
+              type: "MANY_TO_ONE"
+            - sourceEntity: "order_items"
+              foreignKey: "product_id"
+              targetEntity: "products"
+              primaryKey: "id"
+              type: "MANY_TO_ONE"
+            - sourceEntity: "order_items"
+              foreignKey: "user_id"
+              targetEntity: "users"
+              primaryKey: "id"
+              type: "MANY_TO_ONE"
+            - sourceEntity: "order_items"
+              foreignKey: "inventory_item_id"
+              targetEntity: "inventory_items"
+              primaryKey: "id"
+              type: "MANY_TO_ONE"

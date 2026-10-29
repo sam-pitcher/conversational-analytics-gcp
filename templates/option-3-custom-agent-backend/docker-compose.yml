@@ -1,0 +1,43 @@
+version: "3.9"
+
+services:
+  adk-agent-backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - ENABLE_STRUCTURED_JSON_LOGS=false
+      - ENABLE_MCP_TOOLBOX=true
+      - MCP_TOOLBOX_URL=http://mcp-toolbox:5000
+      - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
+    volumes:
+      - ./app:/app/app
+      - ~/.config/gcloud:/root/.config/gcloud:ro
+    depends_on:
+      - mcp-toolbox
+      - redis
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8080 --reload
+
+  mcp-toolbox:
+    image: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:latest
+    ports:
+      - "5000:5000"
+    env_file:
+      - .env
+    environment:
+      - DATAPLEX_PROJECT=${GCP_PROJECT_ID:-your-gcp-project-id}
+      - LOOKER_BASE_URL=${LOOKER_INSTANCE_URI:-https://your-company.looker.com}
+      - GOOGLE_APPLICATION_CREDENTIALS=/root/.config/gcloud/application_default_credentials.json
+    volumes:
+      - ~/.config/gcloud:/root/.config/gcloud:ro
+    command: ["toolbox", "--prebuilt", "looker", "--prebuilt", "dataplex", "--address", "0.0.0.0", "--port", "5000"]
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: redis-server --save "" --appendonly no

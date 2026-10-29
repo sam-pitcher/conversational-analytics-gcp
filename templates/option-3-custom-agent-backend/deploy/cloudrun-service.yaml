@@ -1,0 +1,76 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: ca-custom-agent-option3
+  annotations:
+    run.googleapis.com/launch-stage: BETA
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "20"
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/container-dependencies: '{"api":["mcp-toolbox"]}'
+    spec:
+      containerConcurrency: 40
+      timeoutSeconds: 300
+      serviceAccountName: ca-custom-agent-sa@YOUR_PROJECT_ID.iam.gserviceaccount.com
+      containers:
+        - name: api
+          image: us-central1-docker.pkg.dev/YOUR_PROJECT_ID/ca-agents/ca-custom-agent-option3:latest
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: GCP_PROJECT_ID
+              value: "YOUR_PROJECT_ID"
+            - name: GCP_LOCATION
+              value: "us-central1"
+            - name: ENABLE_STRUCTURED_JSON_LOGS
+              value: "true"
+            - name: ENABLE_MCP_TOOLBOX
+              value: "true"
+            - name: MCP_TOOLBOX_URL
+              value: "http://127.0.0.1:5000"
+            - name: ENABLE_KNOWLEDGE_CATALOG_MCP
+              value: "true"
+            - name: KNOWLEDGE_CATALOG_CACHE_TTL_SECONDS
+              value: "300"
+          resources:
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 5
+            failureThreshold: 6
+        - name: mcp-toolbox
+          image: us-central1-docker.pkg.dev/database-toolbox/toolbox/toolbox:latest
+          args: ["--prebuilt", "looker", "--prebuilt", "dataplex", "--address", "127.0.0.1", "--port", "5000"]
+          env:
+            - name: DATAPLEX_PROJECT
+              value: "YOUR_PROJECT_ID"
+            - name: LOOKER_BASE_URL
+              value: "https://your-instance.looker.app"
+            - name: LOOKER_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: looker-client-id
+                  key: latest
+            - name: LOOKER_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: looker-client-secret
+                  key: latest
+          resources:
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          startupProbe:
+            tcpSocket:
+              port: 5000
+            periodSeconds: 5
+            failureThreshold: 6

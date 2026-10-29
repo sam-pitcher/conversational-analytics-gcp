@@ -1,0 +1,8 @@
+# Option 2: Conversational Analytics API (`geminidataanalytics` & Native Looker 4.0 API)
+
+* [Conversational Analytics API Overview & Operations](ca_api_overview.md) - Core REST/gRPC endpoints (`v1` and `v1beta`), SDK clients (`DataAgentServiceClient`, `DataChatServiceClient`, `DataA2AServiceClient`), and `queryData` for operational databases.
+* [Native Looker 4.0 ConversationalAnalytics REST API](looker_native_ca_api.md) - All 21 Looker-native `/api/4.0/` endpoints for managing Looker Agents (`/agents`), LookML UDD exports (`/agents/lookml/{agent_id}`), Golden Queries (`/golden_queries`), Conversations (`/conversations`), Messages (`/messages`), and Chat (`/conversational_analytics/chat`).
+* [Data Agent Provisioning & Lifecycle Playbook](data_agent_provisioning.md) - Creating, updating (`FieldMask`), sharing (`getIamPolicy`/`setIamPolicy`), and managing `DataAgent` resources synchronously and asynchronously.
+* [Published Context vs. Inline Context Configuration](published_vs_inline_context.md) - Configuring `published_context` and `inline_context`, Python sandbox options (`options.analysis.python.enabled`), BigQuery byte caps, and Database `contextSets`.
+* [Streaming Responses, UI Views, and Vega-Lite Rendering](streaming_and_chart_rendering.md) - Parsing `SystemMessage` streams (`THOUGHT`, `PROGRESS`, `DataQuery`, `DataResult`, `ChartResult`), Main Answer vs. Full Details UI patterns, and Altair/Vega-Lite rendering.
+* [CA API Production Backend Deployment Playbook](ca_api_deployment_playbook.md) - Deploying `templates/option-2-ca-api-backend` on Cloud Run or Vertex AI Agent Engine with gRPC streaming, Looker 4.0 native endpoints, project quota isolation, and memory integration.

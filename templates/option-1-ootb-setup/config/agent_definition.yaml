@@ -1,0 +1,74 @@
+# ==============================================================================
+# Option 1: Declarative OOTB Data Agent & Golden Verified Queries
+# ==============================================================================
+# Version-controlled specification for Looker Conversational Analytics Agents
+# and BigQuery Studio Published Data Agents.
+
+agent_id: "enterprise_commerce_ootb_agent"
+display_name: "Enterprise Commerce & Revenue Analytics Agent"
+description: "Curated self-service conversational agent for Net Recognized Revenue, AOV, customer retention, and fulfillment SLAs."
+
+# Target Semantic Sources (Max 5 Looker Explores per Agent)
+sources:
+  looker_explores:
+    - model: "enterprise_commerce"
+      explore: "order_items_curated"
+    - model: "enterprise_commerce"
+      explore: "customer_retention_cohorts"
+  bigquery_tables:
+    - "your-gcp-data-project-id.curated_analytics.fact_order_items"
+    - "your-gcp-data-project-id.curated_analytics.dim_customers"
+    - "your-gcp-data-project-id.curated_analytics.dim_products"
+
+# Attached Knowledge Studio Context Set
+context_set_id: "projects/your-gcp-data-project-id/locations/us/entries/context-set_commerce_analytics"
+
+# Structured YAML System Instructions
+system_instruction: |
+  role: You are an enterprise financial and commerce analytics assistant.
+  persona: Executive-ready, concise, and transparent about metric formulas and date filters.
+  mandatory_rules:
+    - Always exclude orders where status IN ('Cancelled', 'Returned') when calculating Net Recognized Revenue or Average Order Value (AOV).
+    - Default to the trailing 90 days on `created_date` whenever the user does not specify a date range.
+    - Format all monetary values in USD ($#,##0.00) unless the user specifies another reporting currency.
+    - Always cite the exact Looker Explore or BigQuery table and date filter used to compute the answer.
+
+# Golden Verified Queries (Looker Explore URLs & Parameterized BigQuery SQL)
+golden_queries:
+  - id: "gq_01_net_revenue_by_month"
+    questions:
+      - "What is our monthly net revenue over the last 12 months?"
+      - "Show monthly Net Recognized Revenue trend for the past year"
+    looker_answer_explore_url: "https://your-company.looker.com/explore/enterprise_commerce/order_items_curated?fields=order_items.created_month,order_items.net_recognized_revenue&f[order_items.created_date]=12+months"
+    bigquery_verified_sql: |
+      SELECT
+        DATE_TRUNC(created_date, MONTH) AS order_month,
+        ROUND(SUM(sale_price - COALESCE(discount_amount, 0)), 2) AS net_recognized_revenue
+      FROM `your-gcp-data-project-id.curated_analytics.fact_order_items`
+      WHERE status NOT IN ('Cancelled', 'Returned')
+        AND created_date >= DATE_SUB(CURRENT_DATE(), INTERVAL 12 MONTH)
+      GROUP BY 1
+      ORDER BY 1 DESC
+
+  - id: "gq_02_aov_by_category"
+    questions:
+      - "What is our Average Order Value (AOV) by product category this quarter?"
+      - "Compare AOV across product categories QTD"
+    looker_answer_explore_url: "https://your-company.looker.com/explore/enterprise_commerce/order_items_curated?fields=products.category,order_items.average_order_value&f[order_items.created_date]=this+quarter"
+    bigquery_verified_sql: |
+      SELECT
+        p.category AS product_category,
+        ROUND(
+          SAFE_DIVIDE(
+            SUM(oi.sale_price - COALESCE(oi.discount_amount, 0)),
+            COUNT(DISTINCT oi.order_id)
+          ),
+          2
+        ) AS average_order_value
+      FROM `your-gcp-data-project-id.curated_analytics.fact_order_items` AS oi
+      INNER JOIN `your-gcp-data-project-id.curated_analytics.dim_products` AS p
+        ON oi.product_id = p.product_id
+      WHERE oi.status NOT IN ('Cancelled', 'Returned')
+        AND oi.created_date >= DATE_TRUNC(CURRENT_DATE(), QUARTER)
+      GROUP BY 1
+      ORDER BY 2 DESC

@@ -1,0 +1,6 @@
+# Google Cloud Knowledge Catalog & Active Context
+
+* [Knowledge Studio, Context Graph & Context Sets](knowledge_studio_and_context_sets.md) - Context Sets (`type="context-set"`), the four canonical entry types (`concepts_*`, `documents_*`, `query-templates_*`, `semantic-models_*`), and the three-tier agent consultation hierarchy.
+* [Autonomous Enrichment Tasks, Evaluation Sets & Self-Learning](enrichment_tasks_and_self_learning.md) - Knowledge Studio enrichment tasks, external knowledge signals (GCS, Drive, GitHub, Confluence, SharePoint), `.jsonl` evaluation guardrails, and self-learning from agent traces.
+* [LookupContext API, Discovery Agent & Looker Core Metadata Sync](lookup_context_and_discovery_agent.md) - Token-budgeted `lookupContext` retrieval, two-step `search_entries` (`semantic_search=True`) + `lookup_context` ADK pattern, `LookupEntryLinks` data relationships, and Looker Core live sync.
+* [Knowledge Catalog MCP Servers, Data Lineage MCP & Antigravity CLI Testing](knowledge_catalog_mcp_and_lineage.md) - Local MCP Toolbox (`--prebuilt dataplex`), Remote MCP (`dataplex.googleapis.com/mcp`), Data Lineage MCP (`datalineage.googleapis.com/mcp`), the four MCP agent skills, and `agy` CLI governance verification.

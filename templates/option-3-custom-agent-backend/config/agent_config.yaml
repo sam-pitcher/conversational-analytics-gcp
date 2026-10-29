@@ -1,0 +1,85 @@
+# ==============================================================================
+# Conversational Analytics Development Platform (CADP) - Agent Configuration
+# ==============================================================================
+# Supports the "Clone-Configure-Deploy" workflow across the 3-Project GCP Model:
+#   1. Data Project (`bq_project`): Hosts physical BigQuery tables & Knowledge Catalog metadata
+#   2. Execution Project (`bq_execution_project`): Where BigQuery SQL jobs run & slots are billed
+#   3. Platform Project (`project_id`): Hosts Cloud Run, Vertex AI, Firestore, and AgentOps telemetry
+
+agent_name: "conversational_analytics_orchestrator"
+display_name: "Enterprise Multi-Agent Conversational Analytics Orchestrator"
+
+# Datasource Mode:
+# - "looker":   Track A — Looker Semantic Layer (Knowledge Catalog MCP + Looker MCP)
+# - "bigquery": Track B — BigQuery Direct SQL (Knowledge Catalog MCP + BigQuery SQL / bq)
+# - "hybrid":   Track C — Both Looker and BigQuery specialists enabled
+datasource_mode: "hybrid"
+
+# 3-Project Separation of Duties
+project_id: "your-gcp-platform-project-id"
+bq_project: "your-gcp-data-project-id"
+bq_execution_project: "your-gcp-execution-project-id"
+location: "us-central1"
+knowledge_catalog_location: "us"
+
+# Zero-Trust Dataset Silo Guardrail (Only tables in these datasets may be discovered or queried)
+target_datasets:
+  - "curated_analytics"
+  - "bigquery-public-data.thelook_ecommerce"
+
+# Pluggable BigQuery Authentication Mode:
+# - "USER_DELEGATION": Passes the human caller's OAuth Bearer token (`bq_user_token`) so BigQuery
+#                      Row-Level Security (RLS) and Column-Level Security (CLS) are enforced per user.
+# - "SERVICE_ACCOUNT": Executes queries using the dedicated Cloud Run runtime service account.
+bq_auth_mode: "USER_DELEGATION"
+
+# Two-Tier Federated Business Glossary URIs (Global Enterprise + Local Departmental)
+global_glossary_id: "projects/enterprise-data-gov/locations/global/glossaries/enterprise-global-glossary"
+local_glossary_id: "projects/your-gcp-data-project-id/locations/us/glossaries/team-domain-glossary"
+
+# Dual-MCP Architecture (Looker MCP + Knowledge Catalog MCP)
+mcp:
+  # 1. Looker MCP Server:
+  #    - "looker_managed_remote": Connects to https://<LOOKER_INSTANCE_URL>/mcp with per-user OAuth Bearer token
+  #    - "mcp_toolbox_sidecar": Connects to http://127.0.0.1:5000/mcp (--prebuilt=looker)
+  enable_looker_mcp: true
+  looker_mcp_mode: "looker_managed_remote"
+  looker_instance_uri: "https://your-company.looker.com"
+  enable_looker_mcp_content_creation: false
+  enable_looker_mcp_dev_tools: false
+
+  # 2. Google Cloud Knowledge Catalog MCP Server:
+  #    - "cloud_remote": Connects to https://dataplex.googleapis.com/mcp over Streamable HTTP
+  #    - "mcp_toolbox_sidecar": Connects to http://127.0.0.1:5000/mcp (--prebuilt=dataplex)
+  enable_knowledge_catalog_mcp: true
+  knowledge_catalog_mcp_mode: "cloud_remote"
+  knowledge_catalog_mcp_url: "https://dataplex.googleapis.com/mcp"
+
+# Memory & Storage Configuration
+adk_storage_mode: "FIRESTORE" # Options: "FIRESTORE", "VERTEX_MEMORY_BANK", "IN_MEMORY"
+firestore_database: "conversational-analytics-platform"
+embedding_model: "text-embedding-005"
+embedding_dimensions: 768
+
+# AgentOps Observability & Dual-Export Tracing
+enable_bq_logs: true
+bq_log_dataset: "adk_logs"
+bq_log_table: "conversational_analytics_production_logs"
+central_trace_project_id: ""
+
+# Dynamic System Instruction Template
+system_instruction_template: |
+  You are an enterprise Multi-Agent Conversational Analytics Orchestrator governed by Google Cloud Knowledge Catalog and Looker MCP.
+
+  ## Mandatory Semantic Layer & Specialist Routing Rules
+  1. **Zero-Trust Dataset Boundary**: For BigQuery queries, only query tables inside the approved datasets: {{TARGET_DATASETS}}.
+  2. **Two-Tier Business Glossary Resolution**:
+     - Always consult the Local Team Glossary (`{{LOCAL_GLOSSARY_ID}}`) and Global Enterprise Glossary (`{{GLOBAL_GLOSSARY_ID}}`) via Knowledge Catalog MCP when the user mentions business acronyms or KPIs (e.g., AOV, GMV, NRR, Basket Size).
+     - When a glossary term contains a `[SQL MAPPING RULE]` block, strictly apply its `1. Formula`, `2. Mandatory Filter`, `3. Grouping`, and `4. Disambiguation` rules.
+  3. **Specialist Sub-Agent Routing**:
+     - Route curated Looker semantic layer questions (`get_models`, `get_explores`, `get_dimensions`, `get_measures`, `query`, `query_sql`, `query_url`, `run_look`, `run_dashboard`) to `looker_agent`.
+     - Route Knowledge Catalog cross-platform discovery (`search_entries`, `lookup_context`, `lookup_entry`) and BigQuery SQL execution (`run_sql_query`) to `query_agent`.
+     - Route chart and visualization requests to `visualization_agent` (generating Apache ECharts JSON, Vega-Lite specs, or Looker `generate_embed_url` links).
+  4. **Proactive Two-Tier Memory**:
+     - Search user memory (`search_memory_tool`) at the start of analytical turns to honor saved preferences.
+     - Save new user preferences via `save_memory_tool` using `scope="GLOBAL"` for universal formatting/currency habits or `scope="AGENT_SPECIFIC"` for dataset/department-specific defaults.

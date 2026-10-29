@@ -1,0 +1,11 @@
+# Architecture & Cross-Cutting Decisions
+
+* [Conversational Analytics on GCP: 3-Option Decision Matrix](decision_matrix.md) - Architectural comparison and selection guide across OOTB agents, Conversational Analytics API, and Custom ADK/Agent Engine/MCP/A2A implementations.
+* [Conversational Analytics Technical Design Document (TDD) Blueprint & Architecture Guide](tdd_blueprint_and_authoring_guide.md) - Complete 10-chapter Google Cloud Enterprise Technical Design Document (TDD) blueprint covering the 3-Project GCP topology, `ContextVar` request isolation, Two-Tier Business Glossaries (`[SQL MAPPING RULE]`), Firestore KNN Vector Memory, and AgentOps.
+* [Local Development vs. Production Deployment Across All 3 Options](local_dev_vs_production_deployment.md) - Side-by-side comparison and step-by-step instructions for running locally versus deploying to Cloud Run, Vertex AI Agent Engine, and Terraform.
+* [Performance & Latency Engineering for Conversational Analytics](performance_and_latency_engineering.md) - Optimizing end-to-end latency, Knowledge Catalog `lookupContext` TTL caching, BigQuery partition/BI Engine pruning, Looker Aggregate Awareness, and Cloud Run SSE tuning.
+* [Enterprise Security & Defense-in-Depth for Conversational Analytics](security_defense_in_depth.md) - Six-layer security architecture covering IAP/JWT auth, Google Cloud Model Armor prompt/response screening, Knowledge Catalog trust tiers, SQL AST guardrails, RLS/CLS, and VPC-SC.
+* [Semantic Layer & Authored Context Readiness](semantic_layer_readiness.md) - Preparing LookML Explores, BigQuery schemas, and Database Context Sets so data agents generate accurate queries.
+* [Google Cloud Knowledge Catalog: Active Context Graph for Data Agents](knowledge_catalog_and_context_graph.md) - Grounding Conversational Analytics across Option 1, 2, and 3 using Knowledge Catalog LookupContext API, Remote MCP Server, Business Glossaries, Custom Trust Aspects, and Gemini Data Insights.
+* [Authentication, Endpoints, and Row-Level Security](authentication_and_rls.md) - Configuring regional endpoints, Looker OAuth vs. API keys, BigQuery IAM, database credentials, CMEK, and VPC-SC.
+* [Evaluation, Cost Governance, and Observability](evaluation_and_observability.md) - Golden query benchmarking, BigQuery byte caps, quota unit math, retry mechanics, and production telemetry.
