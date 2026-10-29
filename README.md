@@ -21,6 +21,21 @@ python3 scripts/ca_option_advisor.py \
   --output SETUP_RUNBOOK.md
 ```
 
+### Spin Up Option 2 or Option 3 Locally in 2 Minutes
+
+```bash
+# Option 2: Direct Conversational Analytics API Backend (Looker or BigQuery)
+cd templates/option-2-ca-api-backend
+cp .env.example .env   # Set GCP_PROJECT_ID and CA_DATASOURCE_TYPE=bigquery|looker
+make setup && make dev # Starts FastAPI SSE backend on http://localhost:8080
+
+# Option 3: Custom Multi-Agent Platform (google-adk + Knowledge Catalog + Looker MCP / BigQuery SQL)
+cd templates/option-3-custom-agent-backend
+cp .env.example .env   # Set GCP_PROJECT_ID, Looker or BigQuery targets, and Knowledge Catalog settings
+make setup && make dev # Starts custom ADK multi-agent backend on http://localhost:8080
+```
+
+
 ---
 
 ## Three Consumption Personas & Two Agent Consumption Streams
@@ -159,10 +174,13 @@ A production-ready custom multi-agent platform for **Option 3**, built with **Go
 * **10-Chapter Option 3 (Track C) CADP TDD**: [templates/option-3-custom-agent-backend/docs/TECHNICAL_DESIGN_DOCUMENT.md](templates/option-3-custom-agent-backend/docs/TECHNICAL_DESIGN_DOCUMENT.md)
 * **Hierarchical Multi-Agent Specialist Topology (`app/agents/root_agent.py` & `app/agents/specialist_agents.py`)**:
   * **`root_agent`**: Orchestrator, cross-platform router, and Two-Tier Memory Manager (`save_memory_tool`, `search_memory_tool`).
-  * **`looker_agent`**: Curated Looker Semantic Layer specialist powered by **Looker MCP** + native Looker SDK (`app/agents/looker_sdk_tools.py`) + [skills/looker-mcp-analyst/SKILL.md](templates/option-3-custom-agent-backend/skills/looker-mcp-analyst/SKILL.md).
-  * **`query_agent`**: Cross-platform discovery & BigQuery SQL specialist powered by **Knowledge Catalog MCP** + `app/agents/knowledge_catalog_tools.py` (`_is_permitted` Zero-Trust Dataset Silo Guardrail, Two-Tier Glossary `[SQL MAPPING RULE]` parser, and 45s-timeout `run_sql_query`) + [skills/knowledge-catalog-mcp/SKILL.md](templates/option-3-custom-agent-backend/skills/knowledge-catalog-mcp/SKILL.md) & [skills/sql-analyst/SKILL.md](templates/option-3-custom-agent-backend/skills/sql-analyst/SKILL.md).
+  * **`looker_agent`**: Curated Looker Semantic Layer specialist that queries **Knowledge Catalog (`lookupContext` on `@looker` entries)** first to discover governed LookML Models, Explores, dimensions, measures, and Business Glossaries, then executes verified semantic queries via **Looker MCP** / Looker SDK (`app/agents/looker_sdk_tools.py`) + [skills/looker-mcp-analyst/SKILL.md](templates/option-3-custom-agent-backend/skills/looker-mcp-analyst/SKILL.md).
+  * **`query_agent`**: Cross-platform discovery & BigQuery SQL specialist powered by **Knowledge Catalog (`lookupContext` / MCP)** + `app/agents/knowledge_catalog_tools.py` (`_is_permitted` Zero-Trust Dataset Silo Guardrail, Two-Tier Glossary `[SQL MAPPING RULE]` parser, and 45s-timeout `run_sql_query`) + [skills/knowledge-catalog-mcp/SKILL.md](templates/option-3-custom-agent-backend/skills/knowledge-catalog-mcp/SKILL.md), [skills/sql-analyst/SKILL.md](templates/option-3-custom-agent-backend/skills/sql-analyst/SKILL.md), and [skills/query-disambiguation/SKILL.md](templates/option-3-custom-agent-backend/skills/query-disambiguation/SKILL.md).
   * **`visualization_agent`**: Interactive charting specialist generating **Apache ECharts** (`generate_echarts_config`) and **Vega-Lite** (`create_chart`) specs via [skills/graph-generator/SKILL.md](templates/option-3-custom-agent-backend/skills/graph-generator/SKILL.md).
-  * **`ca_streaming_subagent.py` & `a2a_subagent.py`**: Custom streaming CA API sub-agent and Agent2Agent (A2A) protocol discovery (`/.well-known/agent.json`).
+  * **`a2a_subagent.py`**: Agent2Agent (A2A) protocol discovery (`/.well-known/agent.json`) and remote agent delegation.
+* **Dual Production Deployment Tracks**:
+  * **Cloud Run (`make deploy-cloudrun`)**: Multi-container [`deploy/cloudrun-service.yaml`](templates/option-3-custom-agent-backend/deploy/cloudrun-service.yaml), [`Dockerfile`](templates/option-3-custom-agent-backend/Dockerfile), [`deploy/cloudbuild.yaml`](templates/option-3-custom-agent-backend/deploy/cloudbuild.yaml), and [`infra/terraform/main.tf`](templates/option-3-custom-agent-backend/infra/terraform/main.tf).
+  * **Vertex AI Agent Engine (`make deploy-agent-engine`)**: Managed `ReasoningEngine` deployment via [`deploy_agent_engine.py`](templates/option-3-custom-agent-backend/deploy_agent_engine.py).
 * **Dual-MCP Integration (`app/agents/mcp_toolsets.py`)**:
   * **Looker MCP (`build_looker_mcp_toolset`)**: Connects to **Looker-Managed Remote MCP** (`https://<LOOKER_INSTANCE_URL>/mcp` with per-user `X-Looker-Token` OAuth passthrough) or **MCP Toolbox Sidecar** (`--prebuilt looker`), protected by a **3-tier `tool_filter`** (`LOOKER_ANALYTICS_MCP_TOOLS`, `LOOKER_CONTENT_MCP_TOOLS`, `LOOKER_DIAGNOSTICS_MCP_TOOLS`) that blocks LookML file/branch deletion tools.
   * **Knowledge Catalog MCP (`build_knowledge_catalog_mcp_toolset`) & Data Lineage MCP**: Connects to `https://dataplex.googleapis.com/mcp` (or `--prebuilt dataplex` sidecar) to search across both `system=BIGQUERY` tables, `system=Looker` Explores, and regional Context Sets (`EntryGroup.type = "context-set"`).
