@@ -23,6 +23,11 @@ sources:
     title: Authenticate user identity and connect to a data source
     author: google-cloud-docs/1.0
     last_modified: 2026-10-20T00:00:00Z
+  - id: lookml-field-synonyms
+    resource: https://docs.cloud.google.com/looker/docs/reference/param-field-synonyms
+    title: LookML field parameter — synonyms
+    author: google-cloud-docs/1.0
+    last_modified: 2026-10-29T00:00:00Z
 ---
 
 # Objective
@@ -41,6 +46,7 @@ Prepare LookML models and Explores so [Looker Conversational Analytics](/option_
 * **Primary Keys & Join Relationships:** Every joined view in an Explore must define a valid `primary_key: yes` dimension and explicit `relationship:` (`many_to_one`, `one_to_many`, `one_to_one`) to prevent wrong aggregations or unnecessary `SUM_DISTINCT` symmetric aggregate fanouts.
 * **Curate Field Scope (`fields:`):** Hide deprecated, internal ID, or intermediate staging fields (`hidden: yes` or Explore `fields: [ALL_FIELDS*, -view.internal_set*]`) so the agent's context window is only populated with business-ready dimensions and measures.
 * **Rich `description:` and `label:` Metadata:** Add clear `description:` tags on every key dimension and measure, including valid filter formats and business rules.
+* **LLM Field `synonyms:` (`synonyms: ["..."]`):** Use the native LookML `synonyms:` parameter on dimensions, dimension groups, and measures (e.g., `synonyms: ["NRR", "net revenue", "recognized revenue"]`) so LLMs and the Looker API (`lookml_model_explore`) receive canonical business aliases directly in the field metadata (`Use Legacy LookML Runtime` must be disabled).[^lookml-field-synonyms]
 
 # Step 3: Author `looker_golden_queries` (30–50 Pairs Recommended)
 
@@ -106,3 +112,4 @@ Supplement `looker_golden_queries` with a YAML-formatted `system_instruction` sp
 [^looker-authored-context]: Define data agent context for Looker data sources
 [^ca-limitations]: Conversational Analytics API known limitations
 [^ca-auth]: Authenticate user identity and connect to a data source
+[^lookml-field-synonyms]: LookML field parameter — synonyms

@@ -7,7 +7,7 @@ Option 1 (OOTB), Option 2 (CA API), or Option 3 (Custom ADK):
 
   1. Primary Key Integrity (20 pts): Views define `primary_key: yes`
   2. Business Descriptions (25 pts): Visible fields include business `description:`
-  3. Synonym & Tag Enrichment (15 pts): Key fields include `tags:` or `synonyms:`
+  3. Synonym Enrichment (15 pts): Key fields include `synonyms:` (with Legacy LookML Runtime disabled)
   4. Partition Pruning Guardrails (20 pts): Explores enforce `always_filter`,
      `conditionally_filter`, or `sql_always_where`
   5. Aggregate Awareness (10 pts): Explores define `aggregate_table` rollups
@@ -66,14 +66,14 @@ view: order_items {
     type: time
     timeframes: [raw, date, week, month, quarter, year]
     description: "Order creation timestamp in UTC."
-    tags: ["order date", "purchase date", "transaction date"]
+    synonyms: ["order date", "purchase date", "transaction date"]
     sql: ${TABLE}.created_at ;;
   }
 
   dimension: status {
     type: string
     description: "Fulfillment lifecycle status (Complete, Processing, Cancelled, Returned)."
-    tags: ["order status", "fulfillment state"]
+    synonyms: ["order status", "fulfillment state"]
     sql: ${TABLE}.status ;;
   }
 
@@ -81,7 +81,7 @@ view: order_items {
     type: sum
     value_format_name: usd
     description: "Total net realized revenue after discounts, excluding Cancelled and Returned orders."
-    tags: ["NRR", "net revenue", "net sales", "recognized revenue"]
+    synonyms: ["NRR", "net revenue", "net sales", "recognized revenue"]
     filters: [status: "-Cancelled,-Returned"]
     sql: ${TABLE}.sale_price - COALESCE(${TABLE}.discount_amount, 0) ;;
   }
@@ -90,7 +90,7 @@ view: order_items {
     type: number
     value_format_name: usd
     description: "Average net revenue per distinct completed order (AOV)."
-    tags: ["AOV", "average basket size", "mean order value"]
+    synonyms: ["AOV", "average basket size", "mean order value"]
     sql: SAFE_DIVIDE(${net_recognized_revenue}, COUNT(DISTINCT ${order_id})) ;;
   }
 }
@@ -147,10 +147,10 @@ def audit_lookml_text(lookml_text: str, target_name: str = "lookml_project", min
     described_visible = [
         b for b in visible_blocks if re.search(r'\bdescription\s*:\s*"[^"]{5,}"', b)
     ]
-    tagged_visible = [
+    synonym_visible = [
         b
         for b in visible_blocks
-        if re.search(r"\b(?:tags|synonyms)\s*:\s*\[[^\]]+\]", b)
+        if re.search(r'\bsynonyms\s*:\s*(?:\[[^\]]+\]|"[^"]+")', b)
     ]
 
     has_partition_filter = bool(
@@ -199,19 +199,19 @@ def audit_lookml_text(lookml_text: str, target_name: str = "lookml_project", min
         )
     )
 
-    # 3. Synonym & Tag Enrichment (15 pts)
-    tag_ratio = (len(tagged_visible) / total_vis) if total_vis > 0 else 0.0
-    tag_score = min(15, int(round(15 * min(1.0, tag_ratio / 0.50))))
-    tag_status = "PASS" if tag_score >= 12 else ("WARN" if tag_score >= 6 else "FAIL")
+    # 3. Synonym & Acronym Enrichment (15 pts)
+    syn_ratio = (len(synonym_visible) / total_vis) if total_vis > 0 else 0.0
+    syn_score = min(15, int(round(15 * min(1.0, syn_ratio / 0.50))))
+    syn_status = "PASS" if syn_score >= 12 else ("WARN" if syn_score >= 6 else "FAIL")
     pillars.append(
         PillarScore(
-            "3. Synonym & Acronym Tags",
-            tag_score,
+            "3. Field Synonyms (`synonyms:`)",
+            syn_score,
             15,
-            tag_status,
-            f"{len(tagged_visible)}/{total_vis} visible fields ({tag_ratio:.0%}) define `tags:` or `synonyms:`.",
-            "Add `tags: [\"acronym\", \"business_synonym\"]` to key dimensions and measures."
-            if tag_score < 12
+            syn_status,
+            f"{len(synonym_visible)}/{total_vis} visible fields ({syn_ratio:.0%}) define `synonyms:`.",
+            "Add `synonyms: [\"acronym\", \"business_synonym\"]` to key dimensions and measures (requires 'Use Legacy LookML Runtime' disabled)."
+            if syn_score < 12
             else "None.",
         )
     )

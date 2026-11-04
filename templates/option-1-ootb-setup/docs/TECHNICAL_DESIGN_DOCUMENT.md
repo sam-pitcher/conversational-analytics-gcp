@@ -73,7 +73,7 @@ All Looker Explores exposed to Conversational Analytics must pass `scripts/audit
 1. **Explore Scoping ($\le 5$ Explores per Agent):** Expose dedicated, business-domain Spoke Explores using `fields: [...]` arrays rather than monolithic 500-field Explores.
 2. **Primary Key Integrity (20 pts):** Every view must declare an explicit `primary_key: yes` dimension so Looker symmetric aggregates (`SUM_DISTINCT`) never silently fan out metrics.
 3. **Business Descriptions (25 pts):** At least 85% of visible dimensions and measures must define a clear business `description:` including units, exclusions, and grain.
-4. **Synonym & Tag Enrichment (15 pts):** Key business metrics and dimensions must include `tags: ["synonym_1", "synonym_2"]` so business acronyms (e.g., `GMV`, `AOV`, `NRR`) resolve deterministically.
+4. **Field Synonym Enrichment (15 pts):** Key business metrics, dimensions, and dimension groups must include `synonyms: ["synonym_1", "synonym_2"]` (with *Use Legacy LookML Runtime* disabled) so business acronyms (e.g., `GMV`, `AOV`, `NRR`) are exposed via `lookml_model_explore` metadata and resolve deterministically.
 5. **Mandatory Partition Pruning (20 pts):** Fact Explores backed by partitioned BigQuery tables must enforce `always_filter` or `sql_always_where` on the partition date column.
 6. **Aggregate Awareness & Key Hiding (20 pts):** High-traffic date/category rollups must define `aggregate_table` blocks, and raw surrogate/foreign keys must set `hidden: yes`.
 
