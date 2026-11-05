@@ -13,7 +13,7 @@ provider "google" {
   region  = var.region
 }
 
-# 1. Enable Required Google Cloud APIs
+# 1. Enable Required Google Cloud APIs (including Managed CA AgentOps GA observability APIs)
 locals {
   required_apis = [
     "geminidataanalytics.googleapis.com",
@@ -25,6 +25,9 @@ locals {
     "secretmanager.googleapis.com",
     "artifactregistry.googleapis.com",
     "cloudbuild.googleapis.com",
+    "monitoring.googleapis.com",
+    "cloudtrace.googleapis.com",
+    "logging.googleapis.com",
   ]
 }
 
@@ -54,6 +57,20 @@ locals {
     "roles/logging.logWriter",
     "roles/cloudtrace.agent",
   ]
+  agentops_viewer_roles = [
+    "roles/geminidataanalytics.viewer",
+    "roles/monitoring.viewer",
+    "roles/cloudtrace.user",
+    "roles/logging.viewer",
+    "roles/cloudaicompanion.user",
+  ]
+  agentops_viewer_bindings = {
+    for pair in setproduct(var.agentops_monitoring_viewer_principals, local.agentops_viewer_roles) :
+    "${pair[0]}::${pair[1]}" => {
+      member = pair[0]
+      role   = pair[1]
+    }
+  }
 }
 
 resource "google_project_iam_member" "sa_bindings" {
@@ -61,6 +78,14 @@ resource "google_project_iam_member" "sa_bindings" {
   project  = var.project_id
   role     = each.value
   member   = "serviceAccount:${google_service_account.ca_backend_sa.email}"
+}
+
+resource "google_project_iam_member" "agentops_monitoring_viewers" {
+  for_each   = local.agentops_viewer_bindings
+  project    = var.project_id
+  role       = each.value.role
+  member     = each.value.member
+  depends_on = [google_project_service.apis]
 }
 
 # 3. Secret Manager Secrets for Looker Credentials

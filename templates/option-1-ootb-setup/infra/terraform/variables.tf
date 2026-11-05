@@ -26,3 +26,9 @@ variable "business_consumer_principals" {
   default     = []
   description = "IAM principals (e.g. ['group:analytics-consumers@example.com']) granted dataAgentUser & catalogViewer."
 }
+
+variable "agentops_monitoring_viewer_principals" {
+  type        = list(string)
+  default     = []
+  description = "IAM principals (e.g. ['group:agentops-auditors@example.com']) granted the 5 read-only CA AgentOps (GA) Monitoring Dashboard roles."
+}

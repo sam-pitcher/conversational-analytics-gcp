@@ -23,11 +23,63 @@ sources:
     title: Conversational Analytics API known limitations
     author: google-cloud-docs/1.0
     last_modified: 2026-10-20T00:00:00Z
+  - id: ca-agentops-docs
+    resource: https://docs.cloud.google.com/bigquery/docs/create-data-agents#monitor_agents_and_conversations
+    title: Monitor agents and conversations (Conversational Analytics AgentOps)
+    author: google-cloud-docs/1.0
+    last_modified: 2026-11-04T00:00:00Z
+  - id: ca-agentops-iam
+    resource: https://docs.cloud.google.com/bigquery/docs/create-data-agents#required_roles_and_permissions
+    title: Required roles and permissions for BigQuery data agents & monitoring
+    author: google-cloud-docs/1.0
+    last_modified: 2026-11-04T00:00:00Z
+  - id: ca-agentops-blog
+    resource: https://discuss.google.dev/t/introducing-observability-for-conversational-analytics-in-google-cloud/393924
+    title: Introducing Observability for Conversational Analytics in Google Cloud
+    author: google-cloud-community/1.0
+    last_modified: 2026-11-04T00:00:00Z
 ---
 
-# BigQuery Cost Governance
+# Conversational Analytics Monitoring & Observability — CA AgentOps (GA)
 
-Conversational Analytics agents execute real SQL queries against BigQuery. Because a single natural language question may trigger up to **3 automatic self-correction retries** if a generated SQL query fails validation or execution, cost guardrails are mandatory in production.[^ca-manage-costs][^ca-limitations]
+**Conversational Analytics AgentOps (Monitoring & Observability)** is **Generally Available (GA)** across **BigQuery Studio**, the **Conversational Analytics API (`geminidataanalytics.googleapis.com` — Option 2)**, **Scoped BigQuery CA agents published to Gemini Enterprise**, and **Looker Conversational Analytics** (GA in Looker 26.12+).[^ca-agentops-docs][^ca-agentops-blog]
+
+Anchored directly on the **Google Cloud Observability Platform** (`Cloud Monitoring` and `Cloud Trace`), CA AgentOps provides zero-instrumentation visibility into active usage, token consumption, execution latency, and end-to-end trace statuses across Option 1 and Option 2 deployments without requiring custom code changes.[^ca-agentops-docs][^ca-agentops-blog]
+
+## 1. Capabilities by Enterprise Persona
+
+| Persona | Native Surface | Key Telemetry & Capabilities |
+| :--- | :--- | :--- |
+| **Agent Owners & Data Stewards** | **BigQuery Studio Agents Hub (`Agents > Monitoring`)** | Out-of-the-box, zero-configuration dashboard tracking active agents, unique and weekly active users, conversation volume, top agents, top knowledge sources, top users by question volume, daily estimated token usage, BigQuery bytes and slots billed, answer success rates, and turn latency trends (including Scoped BigQuery CA agents published to Gemini Enterprise).[^ca-agentops-docs] |
+| **Platform Engineers & Admins** | **Cloud Trace Explorer & Cloud Monitoring** | Step-by-step execution traces breaking down turn latency across **metadata resolution**, **LLM reasoning**, and **SQL execution** to isolate bottlenecks, paired with real-time operational metrics and SLO alerting in Cloud Monitoring.[^ca-agentops-docs][^ca-agentops-blog] |
+| **FinOps Teams** | **BigQuery Linked Datasets + `INFORMATION_SCHEMA.JOBS`** | Link the Cloud Trace bucket to a BigQuery dataset to retain telemetry beyond the default 30-day window, join agent trace spans with `INFORMATION_SCHEMA.JOBS`, and attribute Total Cost of Ownership (TCO) across business units, users, and custom labels.[^ca-agentops-docs] |
+
+## 2. Privacy-by-Design vs. Opt-In Turn-Level Conversation Logging
+
+Enterprise deployments distinguish between two complementary telemetry layers:[^ca-agentops-docs]
+
+1. **Layer 1 — Managed CA AgentOps (`Cloud Monitoring` & `Cloud Trace`):**
+   * **Privacy-by-Design:** Strictly strips all **Customer Core Content**—raw user prompts, LLM thoughts, generated SQL, and query results are **never** written to Cloud Monitoring or Cloud Trace. Only aggregated operational metrics (usage, latency, token counts, bytes billed, execution status) and sanitized trace metadata are recorded.[^ca-agentops-docs]
+   * **Enterprise Controls:** Supports VPC Service Controls (VPC-SC), least-privilege predefined and custom IAM roles, fail-closed Organization Policy checks, and $>99\%$ availability and latency SLOs.[^ca-agentops-docs]
+2. **Layer 2 — Turn-Level Conversation Logging (`BigQuery Agent Analytics` / Option 2 `app/bq_logger.py`):**
+   * Organizations that also require turn-level auditing of actual user questions, synthesized agent responses, generated SQL, and semantic gaps in their own BigQuery tables can enable **Conversational Analytics Conversation Logging (BigQuery Agent Analytics)** per agent or use the async BigQuery logger (`app/bq_logger.py`) in Option 2.[^ca-agentops-docs]
+
+## 3. Required Read-Only IAM Roles for the Agents Monitoring Dashboard
+
+To grant team members, SREs, or FinOps auditors read-only access to the **Agents > Monitoring** dashboard in BigQuery Studio and Cloud Trace Explorer, assign the following 5 predefined IAM roles on the project:[^ca-agentops-iam]
+
+* **Gemini Data Analytics Viewer:** `roles/geminidataanalytics.viewer`
+* **Monitoring Viewer:** `roles/monitoring.viewer`
+* **Cloud Trace User:** `roles/cloudtrace.user`
+* **Logs Viewer:** `roles/logging.viewer`
+* **Gemini for Google Cloud User:** `roles/cloudaicompanion.user`
+
+---
+
+# BigQuery Cost Governance & Token Billing Readiness (Jan 1, 2027)
+
+* **Commercial Token Billing Timeline:** Conversational Analytics commercial token pricing takes effect on **January 1, 2027** (until then, Trial SKUs carry a 100% promotional discount so organizations can enable CA AgentOps to baseline token consumption and forecast spend at no token cost). Standard Google Cloud Observability (`Cloud Monitoring` and `Cloud Trace`) pricing applies to telemetry storage/ingestion.[^ca-agentops-docs]
+* **Warehouse Execution Guardrails:** Conversational Analytics agents execute real SQL queries against BigQuery. Because a single natural language question may trigger up to **3 automatic self-correction retries** if a generated SQL query fails validation or execution, cost guardrails are mandatory in production.[^ca-manage-costs][^ca-limitations]
 
 ## 1. Three-Tier Cost Protection Strategy
 
@@ -69,3 +121,7 @@ See [Quotas, Limits, and Errors Reference](/references/quotas_limits_and_errors.
 [^ca-manage-costs]: Manage BigQuery costs for Conversational Analytics API agents
 [^ca-quotas]: Quotas and limits for the Conversational Analytics API
 [^ca-limitations]: Conversational Analytics API known limitations
+[^ca-agentops-docs]: Monitor agents and conversations (Conversational Analytics AgentOps)
+[^ca-agentops-iam]: Required roles and permissions for BigQuery data agents & monitoring
+[^ca-agentops-blog]: Introducing Observability for Conversational Analytics in Google Cloud
+

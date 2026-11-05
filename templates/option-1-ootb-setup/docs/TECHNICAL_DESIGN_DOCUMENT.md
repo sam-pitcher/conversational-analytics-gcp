@@ -55,6 +55,7 @@ Provisioned declaratively via `infra/terraform/main.tf`:
 - `dataplex.googleapis.com` (Google Cloud Knowledge Catalog, Glossaries & Context Sets)
 - `datalineage.googleapis.com` (Automated BigQuery Lineage Graph)
 - `bigquery.googleapis.com` (Warehouse Execution & `INFORMATION_SCHEMA` Telemetry)
+- `monitoring.googleapis.com`, `cloudtrace.googleapis.com`, `logging.googleapis.com` (Conversational Analytics AgentOps GA — Monitoring Dashboard, Cloud Trace Explorer & Telemetry)
 
 ### 2.2 Persona-Based IAM Role Matrix
 
@@ -62,7 +63,7 @@ Provisioned declaratively via `infra/terraform/main.tf`:
 | :--- | :--- | :--- |
 | **Domain Data Stewards / Analytics Engineers** | `roles/geminidataanalytics.dataAgentCreator`<br>`roles/dataplex.catalogEditor`<br>`roles/dataplex.dataScanAdmin` | `access_data`, `explore`, `manage_agents`, `develop` (LookML curation) |
 | **Self-Service Business Consumers** | `roles/geminidataanalytics.dataAgentUser`<br>`roles/dataplex.catalogViewer`<br>`roles/bigquery.jobUser` | `access_data`, `explore`, `use_conversational_analytics` (scoped via `Model Sets`) |
-| **Platform & FinOps Auditors** | `roles/geminidataanalytics.dataAgentViewer`<br>`roles/bigquery.resourceViewer` | `system_activity` model access |
+| **Agent Owners, Platform Engineers & FinOps Auditors (CA AgentOps GA)** | `roles/geminidataanalytics.viewer`<br>`roles/monitoring.viewer`<br>`roles/cloudtrace.user`<br>`roles/logging.viewer`<br>`roles/cloudaicompanion.user`<br>`roles/bigquery.resourceViewer` | `system_activity` model access & Looker Conversational Analytics Monitoring (Looker 26.12+) |
 
 ---
 
@@ -108,8 +109,18 @@ Option 1 enforces zero-trust data governance without custom middleware:
 
 ---
 
-## Chapter 7: FinOps, Quota Management & Telemetry Auditing
+## Chapter 7: Conversational Analytics AgentOps (GA), FinOps & Telemetry Auditing
 
-Provisioned automatically by `infra/terraform/main.tf` in BigQuery dataset `conversation_logs`:
-- **BigQuery Cost & Slot Audit View (`conversation_logs.v_bq_ca_cost_and_job_audit`):** Audits `region-us.INFORMATION_SCHEMA.JOBS_BY_PROJECT` for conversational analytics queries, tracking `total_bytes_billed`, `total_slot_ms`, cache hit ratio, and per-user query volume (aligned with OKF Attested Computation `bq_ca_cost_and_job_audit`).
-- **Looker System Activity Telemetry:** Audits the `system__activity` `history` Explore (`history.source = 'conversational_analytics'`) to track P50/P95 runtime, Explore usage, and unanswered question patterns.
+With **Conversational Analytics Monitoring & Observability (CA AgentOps)** in **General Availability (GA)** (`https://docs.cloud.google.com/bigquery/docs/create-data-agents#monitor_agents_and_conversations`), all Option 1 surfaces—**BigQuery Studio (`Agents > Monitoring`)**, **Scoped BigQuery CA Agents published to Gemini Enterprise**, and **Looker Conversational Analytics (Looker 26.12+)**—are supported on a unified, zero-instrumentation observability foundation:
+
+1. **Agent Owners — Out-of-the-Box Monitoring Dashboard (`BigQuery Studio > Agents > Monitoring`):**
+   - Tracks active agents, unique/weekly active users, conversation volume, top agents, top knowledge sources, top users by question volume, daily estimated token usage, BigQuery bytes/slots billed, answer success rates, and turn latency trends without writing SQL.
+2. **Platform Engineers & Admins — Cloud Trace Explorer & Cloud Monitoring Alerting:**
+   - Step-by-step execution traces in **Cloud Trace Explorer** break down turn latency across metadata resolution, LLM reasoning, and SQL execution, while **Cloud Monitoring** metrics enable proactive alerting on latency spikes, error rates, and quota utilization.
+3. **FinOps Teams — BigQuery Linked Datasets, `INFORMATION_SCHEMA` & Token Billing Readiness (Jan 1, 2027):**
+   - Creating a **BigQuery Linked Dataset** on the Cloud Trace bucket enables $>30$-day retention and direct SQL joins with `region-us.INFORMATION_SCHEMA.JOBS_BY_PROJECT` (`conversation_logs.v_bq_ca_cost_and_job_audit`) to attribute token consumption and BigQuery compute spend across business units, users, and custom labels ahead of commercial Conversational Analytics token billing (**effective January 1, 2027**; Trial SKUs carry a 100% promotional discount until then).
+4. **Enterprise Privacy-by-Design Guarantee vs. Opt-In Conversation Logging:**
+   - Managed CA AgentOps strips all Customer Core Content—raw user prompts, LLM thoughts, generated SQL, and query results are never written to Cloud Monitoring or Cloud Trace—and enforces VPC-SC, least-privilege IAM, and fail-closed Organization Policy checks. Teams requiring turn-level prompt/SQL history can enable opt-in **Conversational Analytics Conversation Logging** into their own BigQuery tables.
+5. **Looker System Activity & Looker 26.12+ Monitoring:**
+   - Audits the `system__activity` `history` Explore (`history.source = 'conversational_analytics'`) alongside native Looker Conversational Analytics Monitoring (GA in Looker 26.12+) to track P50/P95 runtime, Explore usage, and unanswered question patterns.
+

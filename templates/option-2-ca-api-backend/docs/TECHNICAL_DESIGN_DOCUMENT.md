@@ -17,7 +17,7 @@
 | **Multi-Turn Memory** | **100% Native CA API `ConversationReference`** (`projects/*/locations/global/conversations/*` or `/api/4.0/conversations/*`). **No Firestore.** | Two-Tier Firestore Native (`adk_sessions` + 768-dim KNN vector `users/{uid}/memories`) or Vertex AI Memory Bank |
 | **Knowledge Catalog Integration** | **Automatic Background Resolution by the `chat` Endpoint**: The managed CA API `chat` (and `queryData`) service automatically reads Knowledge Catalog table/column metadata, Data Insights, Business Glossaries, and Context Sets in the background. **Zero Knowledge Catalog API or MCP calls from your backend.** | **On-Demand Agentic MCP & Tool Calls**: Custom agents explicitly call `Knowledge Catalog MCP` (`https://dataplex.googleapis.com/mcp`) / `lookupContext` API + `Looker MCP` (`https://<LOOKER>/mcp`) |
 | **Chart Generation** | **Native Vega-Lite v5 JSON** streamed directly by the CA API (`ChartResult`) | Custom **Apache ECharts** (`generate_echarts_config`) & **Vega-Lite** via `visualization_agent` |
-| **Telemetry & Observability** | Dual-Export OpenTelemetry Cloud Trace (`init_tracing`), Structured Cloud Logging, and **LookML Gap Logger** (`app/bq_logger.py`) | Full 4-Pillar AgentOps (`.evalset.json` sync, Dual-Export Cloud Trace, `BigQueryAgentAnalyticsPlugin` 22 views, `LoggingPlugin`) |
+| **Telemetry & Observability** | **Managed CA AgentOps (GA — Zero Instrumentation)** across BigQuery Studio (`Agents > Monitoring`) & Cloud Trace + Dual-Export Container OpenTelemetry (`init_tracing`) & **LookML Gap Logger** (`app/bq_logger.py`) | Full 4-Pillar AgentOps (`.evalset.json` sync, Dual-Export Cloud Trace, `BigQueryAgentAnalyticsPlugin` 22 views, `LoggingPlugin`) |
 
 ### 1.2 Supported Analytics Engines (`LOOKER_CA_ENGINE=gcp_ca_api | looker_api`)
 `templates/option-2-ca-api-backend` supports both official Conversational Analytics API engines behind unified `POST /v1/chat/stream` (SSE) and `POST /v1/chat` (JSON) endpoints. When using **Looker** as a data source (`CA_DATASOURCE_TYPE=looker`), operators configure `LOOKER_CA_ENGINE` in `.env`:
@@ -44,8 +44,9 @@ flowchart LR
     GCP_CA -->|"3. Executes Governed SQL / LookML\n+ Streams Vega-Lite Spec"| Sources["BigQuery / Looker / AlloyDB / Spanner"]
     Looker_CA -->|"3. Executes LookML Query"| Sources
     
-    Router -.->|"4. Async Cloud Trace Spans"| Trace["Cloud Trace\n(Dual-Export: Local & Central)"]
-    Router -.->|"5. Interaction & Gap Logs"| Gap["BigQuery conversation_logs\n(app/bq_logger.py)"]
+    GCP_CA -.->|"4a. Managed CA AgentOps (GA)\n(Zero Instrumentation, Privacy-Safe)"| AgentOps["BigQuery Studio Agents Monitoring\n+ Cloud Trace + Linked BQ Dataset"]
+    Router -.->|"4b. Async Container Trace Spans"| Trace["Cloud Trace\n(Dual-Export: Local & Central)"]
+    Router -.->|"5. Opt-In Interaction & Gap Logs"| Gap["BigQuery conversation_logs\n(app/bq_logger.py)"]
 ```
 
 ### 2.1 Core FastAPI Endpoints & Configuration Separation (`app/main.py` & `app/config.py`)
@@ -112,16 +113,30 @@ Unlike Option 3 (which self-hosts an ADK `Runner` and stores sessions/vectors in
 
 ---
 
-## 7. Observability: Dual-Export Cloud Trace & LookML Semantic Gap Loop
+## 7. Observability: Managed CA AgentOps (GA), Dual-Export Cloud Trace & LookML Gap Loop
 
+Option 2 combines **Google Cloud's Generally Available (GA) Conversational Analytics AgentOps** with container-level OpenTelemetry and opt-in LookML gap logging:
+
+### 7.1 Layer 1: Managed Conversational Analytics AgentOps (GA — Zero Code Instrumentation)
+Every request sent through the Conversational Analytics API (`geminidataanalytics.googleapis.com`) and Looker Conversational Analytics (Looker 26.12+) is automatically instrumented by Google Cloud's native **CA AgentOps** pipeline (`https://docs.cloud.google.com/bigquery/docs/create-data-agents#monitor_agents_and_conversations`):
+1. **Agent Owners — Out-of-the-Box Monitoring Dashboard (`BigQuery Studio > Agents > Monitoring`):**
+   - Tracks total active agents, unique/weekly active users, conversation volume, top agents, top knowledge sources, top users by question volume, daily estimated token usage, BigQuery bytes/slots billed, answer success rates, and turn latency trends across API-driven and UI-driven agents.
+2. **Platform Engineers & Admins — Cloud Trace Execution Spans & Cloud Monitoring Alerting:**
+   - Step-by-step execution traces in **Cloud Trace Explorer** isolate turn latency across internal Conversational Analytics stages (metadata resolution, LLM reasoning, and SQL execution) alongside **Cloud Monitoring** metrics for proactive alerting on latency spikes, error rates, and quota pressure.
+3. **FinOps Teams — Cloud Trace Linked BigQuery Dataset & TCO Attribution (Token Billing Readiness):**
+   - By creating a **BigQuery Linked Dataset** on the Cloud Trace storage bucket, FinOps teams retain telemetry beyond the default 30-day window and join trace spans directly with `INFORMATION_SCHEMA.JOBS` to attribute both token consumption and BigQuery slot/byte compute costs across business units, users, and custom labels ahead of commercial Conversational Analytics token billing (**effective January 1, 2027**; Trial SKUs carry a 100% promotional discount until then).
+4. **Enterprise Privacy-by-Design Guarantee:**
+   - Managed CA AgentOps **strips all Customer Core Content**—raw user prompts, internal LLM reasoning text, generated SQL, and query result rows are **never** written to Cloud Monitoring or Cloud Trace. The pipeline enforces VPC Service Controls (VPC-SC), least-privilege IAM, and fail-closed Organization Policy checks.
+5. **Required Read-Only IAM Roles for Monitoring Viewers (`infra/terraform/main.tf`):**
+   - Principals viewing the **Agents Monitoring Dashboard** require five read-only roles (`https://docs.cloud.google.com/bigquery/docs/create-data-agents#required_roles_and_permissions`): `roles/geminidataanalytics.viewer`, `roles/monitoring.viewer`, `roles/cloudtrace.user`, `roles/logging.viewer`, and `roles/cloudaicompanion.user`.
+
+### 7.2 Layer 2: Container-Level OpenTelemetry & Opt-In Turn/Gap Logging (`app/observability/` & `app/bq_logger.py`)
 1. **Dual-Export OpenTelemetry Distributed Tracing (`app/observability/telemetry.py`):**
-   - `init_tracing(service_name)` attaches up to two `CloudTraceSpanExporter` processors to the OpenTelemetry `TracerProvider`:
-     - **Exporter 1 (Local Team Project):** `GCP_PROJECT_ID` so application developers can inspect SSE streaming latency in their own project.
-     - **Exporter 2 (Central Governance Project):** `CENTRAL_TRACE_PROJECT_ID` for platform-wide SRE monitoring.
+   - `init_tracing(service_name)` attaches up to two `CloudTraceSpanExporter` processors to the FastAPI container (`GCP_PROJECT_ID` for local team debugging and `CENTRAL_TRACE_PROJECT_ID` for central SRE governance).
 2. **Trace-Correlated Structured JSON Logging (`app/observability/telemetry.py`):**
    - Formats all container logs as single-line JSON with `logging.googleapis.com/trace` correlation and exposes live P50/P95 route latency histograms at `GET /metrics`.
-3. **Automated LookML & Semantic Gap Logger (`app/bq_logger.py`):**
-   - Streams unanswered questions or missing metric reports (`POST /v1/logs/gap`) to BigQuery (`conversation_logs.lookml_gaps`) so data stewards can promote high-demand questions into LookML measures or Knowledge Catalog Glossary terms.
+3. **Opt-In Turn-Level Audit & LookML Semantic Gap Logger (`app/bq_logger.py`):**
+   - Because managed CA AgentOps strips Customer Core Content by design, teams that explicitly require full prompt/SQL audit trails or unanswered question capture (`POST /v1/logs/gap`) stream records into their own governed BigQuery dataset (`conversation_logs.lookml_gaps`) or enable Conversational Analytics Conversation Logging.
 
 ---
 

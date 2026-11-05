@@ -13,13 +13,16 @@ provider "google" {
   region  = var.region
 }
 
-# 1. Enable Required Google Cloud APIs for Option 1 (OOTB Conversational Analytics)
+# 1. Enable Required Google Cloud APIs for Option 1 (OOTB Conversational Analytics & CA AgentOps GA)
 locals {
   required_apis = [
     "geminidataanalytics.googleapis.com",
     "dataplex.googleapis.com",
     "datalineage.googleapis.com",
     "bigquery.googleapis.com",
+    "monitoring.googleapis.com",
+    "cloudtrace.googleapis.com",
+    "logging.googleapis.com",
   ]
 }
 
@@ -70,6 +73,32 @@ resource "google_project_iam_member" "consumer_bq_job_user" {
   project    = var.project_id
   role       = "roles/bigquery.jobUser"
   member     = each.value
+  depends_on = [google_project_service.apis]
+}
+
+# 2c. Agent Owners, Platform Engineers & FinOps Auditors (CA AgentOps GA Monitoring Dashboard Viewers)
+locals {
+  agentops_viewer_roles = [
+    "roles/geminidataanalytics.viewer",
+    "roles/monitoring.viewer",
+    "roles/cloudtrace.user",
+    "roles/logging.viewer",
+    "roles/cloudaicompanion.user",
+  ]
+  agentops_viewer_bindings = {
+    for pair in setproduct(var.agentops_monitoring_viewer_principals, local.agentops_viewer_roles) :
+    "${pair[0]}::${pair[1]}" => {
+      member = pair[0]
+      role   = pair[1]
+    }
+  }
+}
+
+resource "google_project_iam_member" "agentops_monitoring_viewers" {
+  for_each   = local.agentops_viewer_bindings
+  project    = var.project_id
+  role       = each.value.role
+  member     = each.value.member
   depends_on = [google_project_service.apis]
 }
 
