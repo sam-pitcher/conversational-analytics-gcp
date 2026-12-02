@@ -4,7 +4,9 @@ description: >-
   Configures, runs locally, tests, and deploys the Option 2 Direct Conversational Analytics API
   FastAPI Backend (templates/option-2-ca-api-backend) over BigQuery tables, Looker Explores
   (via either geminidataanalytics.googleapis.com or the Native Looker 4.0 API), and operational databases.
-  Use when setting up, running locally, debugging, or deploying Option 2.
+  Use when setting up, running locally, debugging, or deploying the enterprise Option 2 boilerplate.
+  Don't use for scaffolding a lightweight greenfield app on custom stacks like Next.js, Node/Express,
+  or Streamlit (use conversational-analytics-app).
 ---
 
 # Option 2 Direct CA API Backend Deployer (`ca-option-2-api-deployer`)

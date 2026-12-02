@@ -91,7 +91,8 @@ conversational-analytics-gcp/
 │   ├── ca-tdd-generator/                        # Skill: Track A (Option 1), Track B (Option 2) & Track C (Option 3) TDD author
 │   ├── ca-option-1-ootb-and-knowledge-catalog/  # Skill: LookML 0-100 readiness audit & Knowledge Catalog bootstrapper
 │   ├── ca-option-2-api-deployer/                # Skill: Pure CA API backend (bq / looker via gcp_ca_api or looker_api)
-│   └── ca-option-3-adk-multi-agent-deployer/    # Skill: Custom google-adk + Looker/Knowledge Catalog MCP + Firestore KNN
+│   ├── ca-option-3-adk-multi-agent-deployer/    # Skill: Custom google-adk + Looker/Knowledge Catalog MCP + Firestore KNN
+│   └── conversational-analytics-app/            # Skill: Lightweight greenfield app scaffolder (references/ + minimal starter templates/)
 ├── scripts/
 │   └── ca_option_advisor.py                     # Interactive & CLI 8-Dimension Enterprise Option Advisor & Setup Generator
 ├── okf-bundles/
@@ -129,6 +130,12 @@ This repository pairs **executable Workspace Agent Skills** ([AGENTS.md](AGENTS.
   3. [`ca-option-1-ootb-and-knowledge-catalog`](skills/ca-option-1-ootb-and-knowledge-catalog/SKILL.md) — Audit LookML readiness (`0–100`) and bootstrap Knowledge Catalog Glossaries & Context Sets.
   4. [`ca-option-2-api-deployer`](skills/ca-option-2-api-deployer/SKILL.md) — Configure, run, test, and deploy the pure Option 2 CA API backend across BigQuery and Looker (`LOOKER_CA_ENGINE=gcp_ca_api` or `looker_api`).
   5. [`ca-option-3-adk-multi-agent-deployer`](skills/ca-option-3-adk-multi-agent-deployer/SKILL.md) — Configure, evaluate, and deploy the Option 3 `google-adk` multi-agent system with Looker MCP, Knowledge Catalog MCP, and Firestore Vector Memory.
+  6. [`conversational-analytics-app`](skills/conversational-analytics-app/SKILL.md) — Scaffold a lightweight, greenfield conversational analytics app from scratch (React + Vite, Next.js, Node.js/Express, Streamlit local-only, or minimal FastAPI SSE + ADK `DataAgentToolset`), bundled with on-demand `references/` (API quirks, 5-star BigQuery feedback capture, UX patterns) and minimal starter `templates/` (formatted `DataTable` + UTF-8 BOM CSV export, `Feedback` widget, live `smoke_test.py`).
+* **Use as a Local Agent Plugin:** To make all workspace skills available globally across projects, symlink this repository into your agent's local plugins directory:
+  ```bash
+  mkdir -p ~/.gemini/config/plugins
+  ln -s "$(pwd)" ~/.gemini/config/plugins/conversational-analytics-gcp
+  ```
 
 ### 1. Open Knowledge Format (OKF) v0.2 Bundle (`okf-bundles/conversational-analytics-gcp/`)
 A human-and-machine-verifiable knowledge base ([index.md](okf-bundles/conversational-analytics-gcp/index.md)) that any engineer or AI coding assistant (Antigravity, Gemini CLI, Cursor, Claude Code) can load to evaluate options, audit readiness, or generate Technical Design Documents across all 3 Options:
