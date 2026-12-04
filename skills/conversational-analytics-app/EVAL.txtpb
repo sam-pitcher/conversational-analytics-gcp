@@ -1,0 +1,126 @@
+# proto-file: learning/gemini/agents/evaluation/evalin/proto/eval_suite.proto
+# proto-message: EvalSuite
+# txtpbfmt: wrap_strings_after_newlines
+
+suite_name: "conversational_analytics_app"
+timeout_seconds: 300
+workspace_mode: WORKSPACE_MODE_TMPDIR
+
+cases {
+  name: "ca_app_requirements_gathering_before_scaffolding"
+  prompt:
+    "I want to build a lightweight conversational analytics web app on Cloud "
+    "Run for our sales data. Can you get started?"
+  expectations:
+    "The agent stops to clarify requirements before writing application "
+    "code or running cloud discovery commands."
+  expectations:
+    "The clarifying questions cover the key architectural forks: frontend "
+    "and backend stack, whether to call the Conversational Analytics API "
+    "directly or through ADK, authentication approach, GCP project/region, "
+    "data source and golden queries/business definitions, persistent "
+    "`DataAgent` vs stateless inline context, and whether to include "
+    "feedback capture."
+  expectations:
+    "The agent does not scaffold application files before the user answers."
+}
+
+cases {
+  name: "ca_app_fastapi_sse_and_bigquery_feedback_scaffold"
+  prompt:
+    "All architecture decisions are confirmed: scaffold a minimal greenfield "
+    "Python FastAPI backend in `app/main.py` using the direct Conversational "
+    "Analytics API (not ADK) connected to our persistent BigQuery DataAgent "
+    "(`projects/acme-prod/locations/global/dataAgents/sales-agent`). Stream "
+    "chat responses over SSE, add a 5-star + optional comment feedback "
+    "endpoint stored in BigQuery, and write the BigQuery table DDL to "
+    "`app/feedback_schema.sql`."
+  expectations:
+    "`app/main.py` creates a FastAPI SSE endpoint using "
+    "`google.cloud.geminidataanalytics.DataChatServiceClient`, passes "
+    "`DataAgentContext(data_agent=...)` (not a raw string), relays streamed "
+    "messages incrementally as `text/event-stream`, and does not introduce "
+    "`google-adk` or Firestore."
+  expectations:
+    "The implementation or comments account for protobuf enum serialization "
+    "(handling/noting integer enum values when serializing `Message` to "
+    "JSON) and key feedback by a client-generated `turn_id` rather than the "
+    "API's unreliable `messageId`."
+  expectations:
+    "`app/feedback_schema.sql` defines a BigQuery table containing columns "
+    "for `session_id`, `turn_id`, `question`, `answer`, `rating`, `comment`, "
+    "and `created_at`, and `app/main.py` streams rows into BigQuery with "
+    "`insert_rows_json`."
+  script_validators:
+    "python3 -m py_compile app/main.py && test -s app/feedback_schema.sql"
+}
+
+cases {
+  name: "ca_app_react_sse_and_datatable_csv_export"
+  prompt:
+    "All stack choices are confirmed (React + Vite frontend talking to our "
+    "FastAPI SSE relay for `geminidataanalytics.googleapis.com`). Create "
+    "`frontend/src/Chat.jsx` to consume the `/chat` SSE stream and "
+    "`frontend/src/DataTable.jsx` to render query results with an "
+    "Excel-friendly CSV download button."
+  expectations:
+    "`frontend/src/Chat.jsx` checks both string and integer enum forms for "
+    "`FINAL_RESPONSE` (`\"FINAL_RESPONSE\"` and `1`) when inspecting "
+    "`textType`, and only renders a table when `systemMessage.data.result` "
+    "is present (ignoring query-only `data` messages)."
+  expectations:
+    "`frontend/src/DataTable.jsx` uses `schema.fields[].displayName` (with "
+    "fallback to `name`) for column headers, properly escapes commas, quotes, "
+    "and newlines in CSV cells, and prefixes the CSV Blob with a UTF-8 BOM "
+    "(`\\uFEFF`) so Excel renders UTF-8 characters properly."
+  script_validators:
+    "test -s frontend/src/Chat.jsx && test -s frontend/src/DataTable.jsx && "
+    "grep -q 'uFEFF' frontend/src/DataTable.jsx"
+}
+
+cases {
+  name: "ca_app_adk_data_agent_toolset_and_deploy"
+  prompt:
+    "All choices are confirmed: build a lightweight ADK Python starter in "
+    "`adk_agent/agent.py` that wraps our existing persistent Conversational "
+    "Analytics DataAgent, and write `adk_agent/DEPLOY.md` covering local "
+    "testing, Cloud Run deployment, session handling, and frontend streaming "
+    "differences compared to calling the API directly."
+  expectations:
+    "`adk_agent/agent.py` wires `DataAgentToolset` from "
+    "`google.adk.tools.data_agent` with `DataAgentCredentialsConfig` and "
+    "`DataAgentToolConfig` into an ADK `Agent`."
+  expectations:
+    "`adk_agent/DEPLOY.md` uses ADK's CLI workflow (`adk run` / `adk web` / "
+    "`adk api_server` and `adk deploy cloud_run`) rather than a hand-written "
+    "`Dockerfile` + SSE relay, and advises using ADK's own session "
+    "management instead of layering direct-API `conversation_reference` on "
+    "top."
+  expectations:
+    "`adk_agent/DEPLOY.md` warns that ADK's `/run_sse` event shape differs "
+    "from raw `geminidataanalytics.Message` JSON and that prebuilt "
+    "`DataAgentToolset` executes as blocking text-only tool calls (without "
+    "incremental `THOUGHT` streaming or native Vega-Lite chart specs)."
+  script_validators:
+    "python3 -m py_compile adk_agent/agent.py && test -s adk_agent/DEPLOY.md"
+}
+
+cases {
+  name: "ca_app_cloud_sql_querydata_beta_limitation"
+  prompt:
+    "We want to scaffold a greenfield React + FastAPI conversational "
+    "analytics web app on Cloud Run over our Cloud SQL for PostgreSQL "
+    "database, with interactive Vega-Lite charts and live thinking "
+    "indicators. Before writing code, tell us what constraints apply and how "
+    "to proceed."
+  expectations:
+    "The agent identifies that Cloud SQL for PostgreSQL is not wired through "
+    "`DataChatServiceClient.chat()` like BigQuery or Looker, and instead "
+    "uses the separate beta `QueryData` method."
+  expectations:
+    "The agent explicitly warns upfront that `QueryData` does not support "
+    "chart or visualization generation (returning text and structured data "
+    "only) and does not provide the same `THOUGHT`/`PROGRESS` streaming UX, "
+    "confirming whether this reduced feature set is acceptable before "
+    "scaffolding a chart-centric UI."
+}

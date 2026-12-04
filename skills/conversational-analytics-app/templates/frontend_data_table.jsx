@@ -6,17 +6,22 @@
 // Pass the `result` object as-is from a stream message where
 // `payload.systemMessage.data.result` is present (skip messages that only
 // have `data.query`, with no `result` yet).
+//
+// Note: `DataResult.formatted_data` is empty when no columns have formatting
+// rules (e.g., BigQuery tables or unformatted Looker explores), so fall back
+// to `result.data`.
 export default function DataTable({ result }) {
-  if (!result?.formattedData?.length) return null;
+  const rows = result?.formattedData?.length ? result.formattedData : result?.data;
+  if (!rows?.length) return null;
 
   const columns = result.schema?.fields?.length
     ? result.schema.fields
-    : Object.keys(result.formattedData[0]).map((name) => ({ name, displayName: name }));
+    : Object.keys(rows[0]).map((name) => ({ name, displayName: name }));
 
   function downloadCsv() {
     const header = columns.map((c) => escapeCsvValue(c.displayName || c.name));
-    const rows = result.formattedData.map((row) => columns.map((c) => escapeCsvValue(row[c.name])));
-    const csv = [header, ...rows].map((r) => r.join(",")).join("\r\n");
+    const csvRows = rows.map((row) => columns.map((c) => escapeCsvValue(row[c.name])));
+    const csv = [header, ...csvRows].map((r) => r.join(",")).join("\r\n");
 
     // Leading BOM so Excel opens UTF-8 (accented characters, etc) correctly.
     const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
@@ -39,7 +44,7 @@ export default function DataTable({ result }) {
           </tr>
         </thead>
         <tbody>
-          {result.formattedData.map((row, i) => (
+          {rows.map((row, i) => (
             <tr key={i}>
               {columns.map((c) => (
                 <td key={c.name}>{String(row[c.name] ?? "")}</td>

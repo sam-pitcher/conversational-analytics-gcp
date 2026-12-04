@@ -45,8 +45,16 @@ CREATE TABLE `PROJECT_ID.analytics.feedback` (
 
 Then stream rows in from the backend with `insert_rows_json` — see `templates/backend_sse_relay.py` for the full `POST /feedback` endpoint.
 
+**Deduplicating append-only rows:** Because clicking a star submits immediately (`comment = NULL`) and adding an optional comment appends a second row for the same `turn_id`, deduplicate by `turn_id` when computing analytics (`AVG(rating)`, counts, etc.):
+
+```sql
+SELECT *
+FROM `PROJECT_ID.analytics.feedback`
+QUALIFY ROW_NUMBER() OVER (PARTITION BY turn_id ORDER BY created_at DESC) = 1;
+```
+
 **IAM:** grant the Cloud Run service account `roles/bigquery.dataEditor`, scoped to the dataset (not project-wide) — streaming inserts via `insert_rows_json` only need write access to the table, no `jobUser` role required. See the least-privilege note in `backend-deployment.md`.
 
 **If the app's data source isn't BigQuery** (e.g. Looker-only):
-- For **Option 2** backends (which must **not** add Firestore per [`AGENTS.md`](../../../AGENTS.md)), either keep a dedicated BigQuery feedback table (aligned with `conversation_logs` in `templates/option-2-ca-api-backend/app/bq_logger.py`) or, if using the Native Looker 4.0 CA API (`LOOKER_CA_ENGINE=looker_api`), record annotations via `PATCH /api/4.0/conversations/{conversation_id}/messages/{message_id}` (see [Native Looker 4.0 CA API](../../../okf-bundles/conversational-analytics-gcp/option_2_ca_api/looker_native_ca_api.md)).
+- For **Option 2** backends (which must **not** add Firestore per [`AGENTS.md`](../../../AGENTS.md)), use a dedicated BigQuery feedback table (aligned with `conversation_logs` in `templates/option-2-ca-api-backend/app/bq_logger.py`) — including when using the Native Looker 4.0 CA API (`LOOKER_CA_ENGINE=looker_api`), since Looker `4.0.26.24`'s `PATCH /api/4.0/conversations/{conversation_id}/messages/{message_id}` overwrites the raw `WriteConversationMessage` payload (`type` + `message` JSON) rather than storing a dedicated star-rating field (see [Native Looker 4.0 CA API](../../../okf-bundles/conversational-analytics-gcp/option_2_ca_api/looker_native_ca_api.md)).
 - For **Option 3 (`google-adk`)** backends that already provision Firestore, storing feedback in Firestore (`roles/datastore.user`) is a lower-setup schemaless alternative.

@@ -27,33 +27,63 @@ export default function Chat() {
     setInput("");
     setThinking(true);
 
-    const res = await fetch(`${BACKEND_URL}/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: userText }),
-    });
+    try {
+      const res = await fetch(`${BACKEND_URL}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: userText }),
+      });
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      const events = buffer.split("\n\n");
-      buffer = events.pop();
-
-      for (const event of events) {
-        const line = event.replace(/^data: /, "");
-        if (line) handleMessage(JSON.parse(line), userText, turnId);
+      if (!res.ok || !res.body) {
+        throw new Error(`Chat request failed (${res.status})`);
       }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      const processEvent = (rawEvent) => {
+        const dataLines = rawEvent
+          .split(/\r?\n/)
+          .filter((l) => l.startsWith("data:"))
+          .map((l) => l.replace(/^data:\s?/, ""));
+        const joined = dataLines.join("\n").trim();
+        if (joined) handleMessage(JSON.parse(joined), userText, turnId);
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const events = buffer.split(/\r?\n\r?\n/);
+        buffer = events.pop() ?? "";
+        for (const event of events) {
+          processEvent(event);
+        }
+      }
+
+      // Flush any trailing bytes/event left at EOF.
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processEvent(buffer);
+      }
+    } catch (err) {
+      setMessages((m) => [
+        ...m,
+        { role: "error", text: `Error: ${err.message || "Request failed"}`, turnId },
+      ]);
+    } finally {
+      setThinking(false);
     }
-    setThinking(false);
   }
 
   function handleMessage(payload, question, turnId) {
+    if (payload.error) {
+      setMessages((m) => [...m, { role: "error", text: `Error: ${payload.error}`, turnId }]);
+      return;
+    }
+
     const text = payload.systemMessage?.text;
     if (text) {
       // textType serializes as an int or a string depending on the SDK version.
@@ -65,10 +95,13 @@ export default function Chat() {
     }
 
     // A single question typically produces a "query dispatched" data message
-    // first (query only, no result yet) — skip until result is populated.
-    const result = payload.systemMessage?.data?.result;
-    if (result) {
-      setMessages((m) => [...m, { role: "data", result, turnId }]);
+    // first (query only, no result yet), and Looker sources may emit internal
+    // `_sample_values` helper queries — skip both before rendering a table.
+    const dataMsg = payload.systemMessage?.data;
+    const queryName = dataMsg?.query?.name || "";
+    if (queryName.endsWith("_sample_values")) return;
+    if (dataMsg?.result) {
+      setMessages((m) => [...m, { role: "data", result: dataMsg.result, turnId }]);
     }
   }
 

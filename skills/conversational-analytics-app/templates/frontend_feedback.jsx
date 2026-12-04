@@ -2,7 +2,7 @@
 // See ../references/feedback-capture.md for why messageId isn't used to key
 // this (it's unreliable — see ../references/api-quirks-and-events.md) and a
 // client-generated turnId is used instead.
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || "http://localhost:8080";
 
@@ -12,6 +12,9 @@ export default function Feedback({ sessionId, turnId, question, answer }) {
   const [comment, setComment] = useState("");
   const [ratingSubmitted, setRatingSubmitted] = useState(false);
   const [commentSubmitted, setCommentSubmitted] = useState(false);
+  // Synchronous ref guard prevents onBlur + Send onClick in the same tick from
+  // firing duplicate comment POSTs before React flushes `commentSubmitted`.
+  const commentSubmittedRef = useRef(false);
 
   function postFeedback(nextRating, nextComment) {
     // Fire-and-forget: never block or error out the chat UI on this.
@@ -35,12 +38,16 @@ export default function Feedback({ sessionId, turnId, question, answer }) {
     setRatingSubmitted(true);
     postFeedback(nextRating, comment.trim() || null);
     if (comment.trim()) {
+      commentSubmittedRef.current = true;
       setCommentSubmitted(true);
     }
   }
 
   function handleCommentSubmit() {
-    if (!ratingSubmitted || commentSubmitted || !comment.trim()) return;
+    if (!ratingSubmitted || commentSubmitted || commentSubmittedRef.current || !comment.trim()) {
+      return;
+    }
+    commentSubmittedRef.current = true;
     setCommentSubmitted(true);
     postFeedback(rating, comment.trim());
   }

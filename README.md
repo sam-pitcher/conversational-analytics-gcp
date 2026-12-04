@@ -91,6 +91,7 @@ Across this entire repository—both in the **OKF v0.2 Knowledge Bundle** and th
 conversational-analytics-gcp/
 ├── README.md                                    # Master overview of all 3 Options of Conversational Analytics on GCP
 ├── AGENTS.md                                    # AI Agent instructions & architectural guardrails across Options 1, 2 & 3
+├── plugin.json                                  # Agent plugin manifest (enables ~/.gemini/config/plugins symlink)
 ├── skills/                                      # Workspace Agent Skills (SKILL.md) paired with the OKF v0.2 Knowledge Bundle
 │   ├── ca-option-advisor/                       # Skill: Interactive 8-dimension Option 1/2/3 qualification & runbook generator
 │   ├── ca-tdd-generator/                        # Skill: Track A (Option 1), Track B (Option 2) & Track C (Option 3) TDD author

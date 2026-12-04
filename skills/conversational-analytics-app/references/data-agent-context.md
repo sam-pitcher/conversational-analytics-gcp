@@ -56,6 +56,8 @@ If the Looker instance requires encryption-at-rest guarantees beyond Google-mana
 
 Golden queries for Looker use `looker_golden_queries` (natural-language question + the corresponding Looker query) instead of `example_queries`.
 
+> **Looker-first alternative (Native Looker 4.0 API `4.0.26.24`):** If you want UI-visible Looker Agents, Dashboard Agents, Explore-URL golden queries, and zero GCP CA API IAM setup, see [Native Looker 4.0 CA API](../../../okf-bundles/conversational-analytics-gcp/option_2_ca_api/looker_native_ca_api.md) or the full Option 2 boilerplate via [`ca-option-2-api-deployer`](../../ca-option-2-api-deployer/SKILL.md).
+
 ## Context and system instructions
 
 ```python

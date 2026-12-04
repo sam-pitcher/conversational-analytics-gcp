@@ -8,13 +8,18 @@
 # ChatRequest.conversation_reference instead — see the "Conversation state"
 # section in references/data-agent-context.md.
 import json
+import logging
 import os
 from datetime import datetime, timezone
+from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from google.cloud import bigquery, geminidataanalytics
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ID = os.environ["PROJECT_ID"]
 LOCATION = os.environ.get("LOCATION", "global")
@@ -32,16 +37,34 @@ app.add_middleware(
 )
 
 chat_client = geminidataanalytics.DataChatServiceClient()
-bq_client = bigquery.Client()
+_bq_client: Optional[bigquery.Client] = None
+
+
+def _get_bq_client() -> bigquery.Client:
+    """Lazy-init BigQuery client so apps without feedback capture don't fail on startup."""
+    global _bq_client
+    if _bq_client is None:
+        _bq_client = bigquery.Client()
+    return _bq_client
+
+
+class ChatPayload(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+
+
+class FeedbackPayload(BaseModel):
+    session_id: Optional[str] = Field(default=None, max_length=128)
+    turn_id: Optional[str] = Field(default=None, max_length=128)
+    question: Optional[str] = Field(default=None, max_length=4000)
+    answer: Optional[str] = Field(default=None, max_length=16000)
+    rating: int = Field(..., ge=1, le=5)
+    comment: Optional[str] = Field(default=None, max_length=4000)
 
 
 @app.post("/chat")
-async def chat(request: Request):
-    body = await request.json()
-    user_text = body["message"]
-
+async def chat(payload: ChatPayload):
     messages = [geminidataanalytics.Message()]
-    messages[0].user_message.text = user_text
+    messages[0].user_message.text = payload.message
 
     chat_request = geminidataanalytics.ChatRequest(
         parent=f"projects/{PROJECT_ID}/locations/{LOCATION}",
@@ -50,33 +73,41 @@ async def chat(request: Request):
     )
 
     def event_stream():
-        for response in chat_client.chat(request=chat_request, timeout=300):
-            # Protobuf enums (e.g. text_type) serialize as ints here — the
-            # frontend must handle both int and string forms.
-            payload = response.__class__.to_json(response)
-            yield f"data: {payload}\n\n"
+        try:
+            for response in chat_client.chat(request=chat_request, timeout=300):
+                # Protobuf enums (e.g. text_type) serialize as ints here — the
+                # frontend must handle both int and string forms.
+                serialized = response.__class__.to_json(response)
+                yield f"data: {serialized}\n\n"
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Conversational Analytics stream failed")
+            err = json.dumps({"error": str(exc)})
+            yield f"data: {err}\n\n"
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 # 5-star + comment feedback capture — see ../references/feedback-capture.md.
 # Keyed by a client-generated turn_id, not the API's own messageId (which is
 # unreliable — see ../references/api-quirks-and-events.md).
 @app.post("/feedback")
-async def feedback(request: Request):
-    body = await request.json()
-
+async def feedback(payload: FeedbackPayload):
     row = {
-        "session_id": body.get("session_id"),
-        "turn_id": body.get("turn_id"),
-        "question": body.get("question"),
-        "answer": body.get("answer"),
-        "rating": body["rating"],
-        "comment": body.get("comment"),
+        "session_id": payload.session_id,
+        "turn_id": payload.turn_id,
+        "question": payload.question,
+        "answer": payload.answer,
+        "rating": payload.rating,
+        "comment": payload.comment,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    errors = bq_client.insert_rows_json(FEEDBACK_TABLE, [row])
+    errors = _get_bq_client().insert_rows_json(FEEDBACK_TABLE, [row])
     if errors:
-        raise HTTPException(status_code=500, detail=str(errors))
+        logger.error("BigQuery feedback insert failed: %s", errors)
+        raise HTTPException(status_code=500, detail="Failed to store feedback")
 
     return {"status": "ok"}

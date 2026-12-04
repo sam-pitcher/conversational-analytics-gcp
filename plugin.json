@@ -1,0 +1,21 @@
+{
+  "name": "conversational-analytics-gcp",
+  "displayName": "Conversational Analytics on GCP & Looker",
+  "description": "Enterprise architecture advisor, TDD generator, OKF v0.2 knowledge bundle, and Option 1/2/3 deployment & greenfield scaffolding skills for Google Cloud & Looker Conversational Analytics.",
+  "category": "data",
+  "keywords": [
+    "conversational-analytics",
+    "looker",
+    "bigquery",
+    "geminidataanalytics",
+    "google-adk",
+    "knowledge-catalog",
+    "mcp"
+  ],
+  "suggestedPrompts": [
+    "Which Conversational Analytics architecture option (Option 1, 2, or 3) fits my enterprise requirements?",
+    "Configure and run the Option 2 FastAPI backend with the Native Looker 4.0 Conversational Analytics API",
+    "Scaffold a lightweight greenfield conversational analytics web app on Cloud Run"
+  ],
+  "repository": "https://github.com/sam-pitcher/conversational-analytics-gcp"
+}
