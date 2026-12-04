@@ -28,6 +28,11 @@ sources:
     title: Orchestrate data agents with A2A
     author: google-cloud-docs/1.0
     last_modified: 2026-10-20T00:00:00Z
+  - id: looker-ca-best-practices
+    resource: https://docs.cloud.google.com/looker/docs/best-practices/ca-apis-in-looker-api-best-practices
+    title: Best practices for using the ConversationalAnalytics API endpoints in Looker's API
+    author: google-cloud-docs/1.0
+    last_modified: 2026-11-20T00:00:00Z
 ---
 
 # The Three Mutually Exclusive `ChatRequest` Context Modes
@@ -112,14 +117,24 @@ def stateless_turn(question: str):
             )
 ```
 
+# Native Looker 4.0 Conversation Persistence (`/api/4.0/conversations`)
+
+When running Option 2 with `LOOKER_CA_ENGINE=looker_api`, conversation threads are stored natively in Looker (`/api/4.0/conversations/{conversation_id}`), **without Firestore**, but follow an explicit two-step persistence contract:[^looker-ca-best-practices]
+
+1. **Stream the Turn (`POST /api/4.0/conversational_analytics/chat`):** Pass `conversation_id`, `user_message`, and optional `thinking_mode` (`"FAST"` default or `"THINKING"`). **Looker's chat endpoint does not auto-persist the turn.**[^looker-ca-best-practices]
+2. **Persist User + System Messages (`POST /api/4.0/conversations/{conversation_id}/messages`):** Immediately after the stream completes, send `WriteConversationMessages` (`{"messages": [{"type": "user", "message": {"userMessage": {"text": "..."}, "timestamp": "..."}}, {"type": "system", "message": {...}}, ...]}`) so subsequent turns retain full conversational history.[^looker-ca-best-practices]
+
+In `templates/option-2-ca-api-backend`, this step is executed automatically at the end of every Looker native chat turn whenever `LOOKER_AUTO_PERSIST_MESSAGES=true` (the default). See [Native Looker 4.0 ConversationalAnalytics REST API](/option_2_ca_api/looker_native_ca_api.md).
+
 # Conversation Privacy, Retention, and Deletion
 
-* **User Isolation:** Calling `list_conversations` returns **only conversations created by the calling user**. Even if a user has `dataAgentOwner` on an agent, they cannot read other users' conversations unless granted the **Topic Admin** role (`roles/cloudaicompanion.topicAdmin`).[^ca-sdk-guide]
+* **User Isolation:** Calling `list_conversations` (or Looker `GET /api/4.0/conversations/search`) returns **only conversations created by the calling user**. Even if a user has `dataAgentOwner` on an agent, they cannot read other users' conversations unless granted the **Topic Admin** role (`roles/cloudaicompanion.topicAdmin`).[^ca-sdk-guide]
 * **Listing Messages:** Calling `list_messages` (`GET /v1/projects/*/locations/*/conversations/*/messages`) requires `cloudaicompanion.topics.get` on the conversation.[^ca-sdk-guide]
-* **Deleting Conversations:** Calling `delete_conversation` (`DELETE /v1/projects/*/locations/*/conversations/*`) requires `cloudaicompanion.topics.delete` (included in `roles/cloudaicompanion.topicAdmin`).[^ca-sdk-guide]
+* **Deleting Conversations:** Calling `delete_conversation` (`DELETE /v1/projects/*/locations/*/conversations/*`) requires `cloudaicompanion.topics.delete` (included in `roles/cloudaicompanion.topicAdmin`). On Looker 4.0, use `DELETE /api/4.0/conversations?id=<id1,id2>`.[^ca-sdk-guide]
 * **Data Agent Soft Deletion:** Deleting a `DataAgent` places it into a **30-day soft-deletion period** during which its ID cannot be reused or recovered.[^ca-retention][^ca-sdk-guide]
 
 [^ca-state-mgmt]: State management for data agents
 [^ca-sdk-guide]: Build a data agent using the Python SDK
 [^ca-retention]: Data retention and deletion for Conversational Analytics API
 [^ca-a2a]: Orchestrate data agents with A2A
+[^looker-ca-best-practices]: Best practices for using the ConversationalAnalytics API endpoints in Looker's API

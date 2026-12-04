@@ -62,7 +62,7 @@ When querying **AlloyDB**, **GoogleSQL for Spanner**, **Cloud SQL for MySQL**, o
 
 # Consuming Option 2 via the Native Looker 4.0 `ConversationalAnalytics` API
 
-When your data sources live in Looker and you want Agents, Golden Queries (backed by Explore URLs), and Conversations to be natively stored inside Looker and visible in the Looker UI (with User-Defined Agent LookML export via `GET /api/4.0/agents/lookml/{agent_id}`), you can also consume Option 2 directly through Looker's 21 native `/api/4.0/` endpoints. See [Native Looker 4.0 ConversationalAnalytics REST API](looker_native_ca_api.md) for the complete reference and schemas.
+When your data sources live in Looker and you want Explore/Dashboard Agents, Golden Queries (backed by Explore URLs, up to 50/agent), and Conversations to be natively stored inside Looker and visible in the Looker UI (with User-Defined Agent LookML export via `GET /api/4.0/agents/lookml/{agent_id}`), you can consume Option 2 directly through Looker's 21 official `4.0.26.24` `/api/4.0/` endpoints—remembering to stream `POST /api/4.0/conversational_analytics/chat` (with optional `thinking_mode`: `"FAST"` default | `"THINKING"`) and persist each completed turn via `POST /api/4.0/conversations/{conversation_id}/messages`. See [Native Looker 4.0 ConversationalAnalytics REST API](looker_native_ca_api.md) for the complete reference and schemas.
 
 [^ca-overview]: Build data agents and chat with your data | Conversational Analytics API
 [^ca-key-concepts]: Conversational Analytics API architecture and key concepts

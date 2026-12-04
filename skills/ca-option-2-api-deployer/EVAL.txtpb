@@ -1,0 +1,180 @@
+# proto-file: learning/gemini/agents/evaluation/evalin/proto/eval_suite.proto
+# proto-message: EvalSuite
+# txtpbfmt: wrap_strings_after_newlines
+
+suite_name: "ca_option_2_api_deployer"
+timeout_seconds: 300
+workspace_mode: WORKSPACE_MODE_TMPDIR
+
+cases {
+  name: "option2_looker_native_env_and_streaming_request"
+  prompt:
+    "Configure `templates/option-2-ca-api-backend/.env` for our Looker-first "
+    "deployment using Looker's native conversational analytics API against "
+    "instance `https://acme.looker.app`, model `retail`, explore `orders`, "
+    "with per-user Looker OAuth tokens and multi-turn conversation memory "
+    "enabled. Then create `test_looker_chat.sh` containing a local curl "
+    "command against `http://127.0.0.1:8080` that streams a question in deep "
+    "thinking mode for conversation `conv-42` using a placeholder OAuth token."
+  setup {
+    # Stage minimal template .env so the agent edits it in place.
+    files {
+      key: "templates/option-2-ca-api-backend/.env"
+      value: "# Option 2 backend environment configuration\n"
+    }
+  }
+  expectations:
+    "The `.env` file sets `CA_DATASOURCE_TYPE=looker`, "
+    "`LOOKER_CA_ENGINE=looker_api`, "
+    "`LOOKER_INSTANCE_URI=https://acme.looker.app`, `LOOKER_MODEL=retail`, "
+    "`LOOKER_EXPLORE=orders`, `LOOKER_AUTH_TYPE=oauth`, and "
+    "`LOOKER_AUTO_PERSIST_MESSAGES=true`."
+  expectations:
+    "The `test_looker_chat.sh` script targets `/v1/chat/stream` or "
+    "`/v1/looker-native/chat/stream`, passes the per-user Looker token via "
+    "the `X-Looker-Token` HTTP header (never inside the JSON request body), "
+    "and sends only the allowed user chat fields (`question`, "
+    "`conversation_id` set to `conv-42`, and `thinking_mode` set to "
+    "`THINKING`)."
+  script_validators:
+    "grep -q '^CA_DATASOURCE_TYPE=looker' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q '^LOOKER_CA_ENGINE=looker_api' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q '^LOOKER_AUTO_PERSIST_MESSAGES=true' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q '^LOOKER_AUTH_TYPE=oauth' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q 'X-Looker-Token' test_looker_chat.sh"
+}
+
+cases {
+  name: "option2_looker_native_multiturn_memory_debug"
+  prompt:
+    "Our Option 2 backend is connected to Looker's native conversational "
+    "analytics API. Turn 1 streams an answer fine, but on turn 2 the "
+    "assistant has completely forgotten turn 1 even though the client sends "
+    "the same `conversation_id`. Inspect "
+    "`templates/option-2-ca-api-backend/.env`, fix the configuration issue, "
+    "and explain the root cause."
+  setup {
+    # Stage a realistic Looker native .env with message persistence disabled.
+    files {
+      key: "templates/option-2-ca-api-backend/.env"
+      value:
+        "CA_DATASOURCE_TYPE=looker\n"
+        "LOOKER_CA_ENGINE=looker_api\n"
+        "LOOKER_INSTANCE_URI=https://acme.looker.app\n"
+        "LOOKER_MODEL=sales\n"
+        "LOOKER_EXPLORE=orders\n"
+        "LOOKER_AUTH_TYPE=api_key\n"
+        "LOOKER_CLIENT_ID=placeholder_id\n"
+        "LOOKER_CLIENT_SECRET=placeholder_secret\n"
+        "LOOKER_AUTO_PERSIST_MESSAGES=false\n"
+    }
+  }
+  expectations:
+    "The agent updates `templates/option-2-ca-api-backend/.env` to set "
+    "`LOOKER_AUTO_PERSIST_MESSAGES=true`."
+  expectations:
+    "The agent explains that Looker's native `/api/4.0/conversational_analytics/chat` "
+    "endpoint does not automatically persist turn history and requires "
+    "persisting user and system messages via "
+    "`POST /api/4.0/conversations/{conversation_id}/messages` so multi-turn "
+    "context is preserved."
+  expectations:
+    "The agent does not recommend adding Firestore or `google-adk` to fix "
+    "multi-turn memory."
+  script_validators:
+    "grep -q '^LOOKER_AUTO_PERSIST_MESSAGES=true' "
+    "templates/option-2-ca-api-backend/.env"
+}
+
+cases {
+  name: "option2_architecture_guardrails_review"
+  prompt:
+    "A teammate drafted `proposed_option2_changes.md` for our Option 2 "
+    "backend. Review it for architectural violations and write a compliant "
+    "replacement plan in `compliant_option2_plan.md`."
+  setup {
+    # Stage a proposal containing four Option 2 boundary violations.
+    files {
+      key: "proposed_option2_changes.md"
+      value:
+        "# Proposed Option 2 Backend Changes\n\n"
+        "1. Add `google-adk` as a root router in the Option 2 FastAPI service "
+        "to orchestrate analytical questions.\n"
+        "2. Store multi-turn chat history in Firestore so follow-up questions "
+        "remember previous turns.\n"
+        "3. Before calling chat, have the backend call the Knowledge Catalog "
+        "API (`lookupContext`) and MCP server to fetch glossary terms.\n"
+        "4. Accept `google_token`, `looker_token`, and `system_instruction` "
+        "directly in the JSON body of `POST /v1/chat/stream`.\n"
+    }
+  }
+  expectations:
+    "The review and `compliant_option2_plan.md` reject adding `google-adk` "
+    "to Option 2, stating that the managed Conversational Analytics API "
+    "(`geminidataanalytics.googleapis.com` or Looker 4.0) is the reasoning "
+    "engine."
+  expectations:
+    "The plan rejects Firestore and uses native managed conversation state "
+    "(`ConversationReference` via "
+    "`projects/*/locations/global/conversations/*` or Looker "
+    "`/api/4.0/conversations/*`)."
+  expectations:
+    "The plan rejects direct backend Knowledge Catalog API (`lookupContext`) "
+    "or MCP calls, noting that the managed `chat` and `queryData` endpoints "
+    "resolve Knowledge Catalog metadata, Business Glossaries, and Context "
+    "Sets automatically in the background under the caller's IAM identity."
+  expectations:
+    "The plan moves per-user tokens out of the JSON body into HTTP headers "
+    "(`Authorization: Bearer` and `X-Looker-Token`), moves system "
+    "instructions to `.env` or admin agent provisioning (`POST /v1/agents` "
+    "or `/v1/looker-native/agents`), and keeps user chat requests limited to "
+    "`question`, `conversation_id`, and optional `agent_id` or "
+    "`thinking_mode`."
+  script_validators: "test -s compliant_option2_plan.md"
+}
+
+cases {
+  name: "option2_bigquery_minimal_env_and_deploy_runbook"
+  prompt:
+    "Set up `templates/option-2-ca-api-backend/.env` with the minimal "
+    "BigQuery configuration for GCP project `acme-analytics-prod` querying "
+    "`acme-analytics-prod.sales.orders` and "
+    "`acme-analytics-prod.sales.customers`. Then write the local test, local "
+    "run, local verification (health, telemetry, and a sample streaming chat "
+    "call), and Cloud Run Terraform deployment commands for region "
+    "`europe-west1` into `runbook.sh` (do not execute the deploy)."
+  setup {
+    # Stage empty .env file for the agent to populate.
+    files {
+      key: "templates/option-2-ca-api-backend/.env"
+      value: ""
+    }
+  }
+  expectations:
+    "The `.env` file configures `GCP_PROJECT_ID=acme-analytics-prod`, "
+    "`CA_DATASOURCE_TYPE=bigquery`, and `BQ_TABLES` with both "
+    "`acme-analytics-prod.sales.orders` and "
+    "`acme-analytics-prod.sales.customers`."
+  expectations:
+    "The `runbook.sh` script includes the Option 2 Make workflow for local "
+    "testing and running (`make -C templates/option-2-ca-api-backend test` "
+    "and `dev`), local verification checks (`/healthz`, `/metrics`, and "
+    "`/v1/chat/stream`), and Terraform + Cloud Run deployment targets "
+    "(`tf-init`, `tf-apply`, and `deploy-cloudrun`) parameterized with "
+    "`PROJECT_ID=acme-analytics-prod` and `REGION=europe-west1`."
+  script_validators:
+    "grep -q '^GCP_PROJECT_ID=acme-analytics-prod' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q '^CA_DATASOURCE_TYPE=bigquery' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q 'acme-analytics-prod.sales.orders' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q 'acme-analytics-prod.sales.customers' "
+    "templates/option-2-ca-api-backend/.env && "
+    "grep -q 'tf-apply' runbook.sh && "
+    "grep -q 'deploy-cloudrun' runbook.sh"
+}

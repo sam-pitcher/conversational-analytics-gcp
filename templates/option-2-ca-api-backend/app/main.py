@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Literal, Optional
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -126,36 +126,89 @@ class DatabaseQueryRequest(BaseModel):
 
 
 
-# Models for Native Looker 4.0 ConversationalAnalytics API
+# Models for Native Looker 4.0 ConversationalAnalytics API (v4.0.26.24)
 class LookerNativeCreateAgentRequest(BaseModel):
     name: str
     description: str
     sources: list[dict[str, str]] = Field(
-        ..., description="List of {'model': '...', 'explore': '...'} dicts"
+        ..., description="List of {'model': '...', 'explore': '...'} dicts (up to 5 Explores)"
     )
     instructions: str = ""
     code_interpreter: bool = False
     golden_query_ids: Optional[list[int]] = None
-    category: str = "conversation"
+    category: str = Field(
+        default="conversation",
+        description="Agent category: 'conversation' (Explore agent) or 'dashboard' (Dashboard agent).",
+    )
+    dashboard_id: Optional[str] = Field(
+        default=None,
+        description="Dashboard ID for dashboard-category agents (UDD numeric/slug ID or 'model::dashboard').",
+    )
+    project_name: Optional[str] = Field(
+        default=None,
+        description="LookML project name to disambiguate LookML dashboards across projects.",
+    )
     workflow_params: Optional[dict[str, Any]] = None
 
 
 class LookerNativeGoldenQueryRequest(BaseModel):
+    """Request body for POST /api/4.0/golden_queries.
+
+    Note: `is_active` is read-only in Looker API 4.0.26.24 and managed automatically by Looker
+    based on whether the referenced Explore remains authorized on the Agent (max 50 per agent).
+    """
+
     questions: list[str]
-    answer_explore_url: str
-    is_active: bool = True
+    answer_explore_url: str = Field(
+        ...,
+        description="Full Looker Explore URL (e.g. https://<instance>/explore/model/view?qid=... or /x/...).",
+    )
 
 
 class LookerNativeCreateConversationRequest(BaseModel):
     name: str
     agent_id: Optional[str] = None
     sources: Optional[list[dict[str, str]]] = None
-    category: str = "conversation"
+    category: Optional[str] = Field(
+        default=None,
+        description="Optional conversation category (e.g. 'conversation', 'dashboard').",
+    )
+    deleted: bool = False
+
+
+class LookerNativeCreateMessagesRequest(BaseModel):
+    """Request body (`WriteConversationMessages`) for POST /api/4.0/conversations/{id}/messages."""
+
+    messages: list[dict[str, Any]] = Field(
+        ...,
+        min_length=1,
+        description="Ordered list of {'type': 'user'|'system', 'message': {...}} items.",
+    )
+
+
+class LookerNativeUpdateMessageRequest(BaseModel):
+    """Request body (`ConversationMessage`) for PATCH /api/4.0/conversations/{id}/messages/{msg_id}."""
+
+    message: Optional[dict[str, Any]] = None
+    type: Optional[str] = None
 
 
 class LookerNativeChatRequest(BaseModel):
-    conversation_id: str
-    user_message: str
+    """Request body (`ConversationalAnalyticsChatRequest`) for POST /api/4.0/conversational_analytics/chat."""
+
+    conversation_id: str = Field(..., min_length=1)
+    user_message: str = Field(..., min_length=1)
+    thinking_mode: Optional[Literal["FAST", "THINKING"]] = Field(
+        default=None,
+        description="Optional execution depth ('FAST' or 'THINKING'; defaults to 'FAST' when omitted).",
+    )
+    persist_messages: bool = Field(
+        default=True,
+        description=(
+            "Persist the user message and returned system messages via "
+            "POST /api/4.0/conversations/{id}/messages so multi-turn memory is preserved."
+        ),
+    )
 
 
 @app.get("/healthz")
@@ -340,6 +393,7 @@ async def chat_stream(
                 conversation_id=req.conversation_id,
                 question=req.question,
                 agent_id=req.agent_id,
+                thinking_mode=req.thinking_mode,
                 looker_user_access_token=x_looker_token,
             ),
             media_type="text/event-stream",
@@ -390,6 +444,7 @@ async def chat_sync(
             conversation_id=req.conversation_id,
             question=req.question,
             agent_id=req.agent_id,
+            thinking_mode=req.thinking_mode,
             looker_user_access_token=x_looker_token,
         )
     else:
@@ -413,6 +468,7 @@ async def chat_sync(
     thoughts: list[str] = []
     sql_queries: list[str] = []
     data_results: list[dict[str, Any]] = []
+    analysis_events: list[dict[str, Any]] = []
     charts: list[dict[str, Any]] = []
     final_chunks: list[str] = []
 
@@ -434,6 +490,8 @@ async def chat_sync(
             sql_queries.append(ev_data["sql"])
         elif ev_type == "data_result":
             data_results.append(ev_data)
+        elif ev_type == "analysis":
+            analysis_events.append(ev_data)
         elif ev_type == "chart_result":
             charts.append(ev_data)
         elif ev_type == "final_response" and ev_data.get("text"):
@@ -446,6 +504,7 @@ async def chat_sync(
         "thoughts": thoughts,
         "generated_sql": sql_queries,
         "data_results": data_results,
+        "analysis": analysis_events,
         "charts": charts,
         "final_response": "\n".join(final_chunks),
     }
@@ -476,19 +535,48 @@ async def db_query_data(
 
 # ---------------------------------------------------------------------------
 # Surface B: Native Looker 4.0 ConversationalAnalytics REST API (/api/4.0/*)
+# All 21 official Looker API 4.0.26.24 ConversationalAnalytics endpoints
 # ---------------------------------------------------------------------------
 
 
 @app.get("/v1/looker-native/agents/search")
 async def looker_search_agents(
+    id: Optional[str] = None,
     name: Optional[str] = None,
+    description: Optional[str] = None,
+    created_by_user_id: Optional[str] = None,
     category: Optional[str] = None,
+    dashboard_id: Optional[str] = None,
+    project_name: Optional[str] = None,
+    primary_agent_id: Optional[str] = None,
+    not_owned_by: Optional[bool] = None,
+    deleted: Optional[bool] = None,
+    filter_or: Optional[bool] = None,
+    fields: Optional[str] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
+    sorts: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """GET /api/4.0/agents/search — Search Looker-native Agents."""
+    """GET /api/4.0/agents/search — Search Looker-native Agents (Explore, Dashboard, Workflow)."""
     try:
         return await looker_native_client.search_agents(
-            name=name, category=category, looker_access_token=x_looker_token
+            id=id,
+            name=name,
+            description=description,
+            created_by_user_id=created_by_user_id,
+            category=category,
+            dashboard_id=dashboard_id,
+            project_name=project_name,
+            primary_agent_id=primary_agent_id,
+            not_owned_by=not_owned_by,
+            deleted=deleted,
+            filter_or=filter_or,
+            fields=fields,
+            limit=limit,
+            offset=offset,
+            sorts=sorts,
+            looker_access_token=x_looker_token,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -497,6 +585,7 @@ async def looker_search_agents(
 @app.post("/v1/looker-native/agents")
 async def looker_create_agent(
     req: LookerNativeCreateAgentRequest,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """POST /api/4.0/agents — Create a Looker-native Agent with Code Interpreter & Golden Queries."""
@@ -509,7 +598,10 @@ async def looker_create_agent(
             code_interpreter=req.code_interpreter,
             golden_query_ids=req.golden_query_ids,
             category=req.category,
+            dashboard_id=req.dashboard_id,
+            project_name=req.project_name,
             workflow_params=req.workflow_params,
+            fields=fields,
             looker_access_token=x_looker_token,
         )
     except Exception as exc:
@@ -519,11 +611,14 @@ async def looker_create_agent(
 @app.get("/v1/looker-native/agents/{agent_id}")
 async def looker_get_agent(
     agent_id: str,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """GET /api/4.0/agents/{agent_id} — Fetch Looker-native Agent."""
+    """GET /api/4.0/agents/{agent_id} — Fetch Looker-native Agent (including `golden_queries[]`)."""
     try:
-        return await looker_native_client.get_agent(agent_id, x_looker_token)
+        return await looker_native_client.get_agent(
+            agent_id, looker_access_token=x_looker_token, fields=fields
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -532,12 +627,13 @@ async def looker_get_agent(
 async def looker_update_agent(
     agent_id: str,
     updates: dict[str, Any],
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """PATCH /api/4.0/agents/{agent_id} — Update Looker-native Agent."""
     try:
         return await looker_native_client.update_agent(
-            agent_id, updates, x_looker_token
+            agent_id, updates, looker_access_token=x_looker_token, fields=fields
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -545,12 +641,25 @@ async def looker_update_agent(
 
 @app.delete("/v1/looker-native/agents")
 async def looker_delete_agents(
-    ids: str,
+    id: Optional[str] = Query(
+        default=None,
+        description="Looker Agent ID or comma-separated list of Agent IDs (official Looker `?id=...` param).",
+    ),
+    ids: Optional[str] = Query(
+        default=None,
+        description="Deprecated alias for `id`.",
+    ),
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """DELETE /api/4.0/agents?ids=... — Delete Looker-native Agent(s)."""
+    """DELETE /api/4.0/agents?id=... — Delete Looker-native Agent(s)."""
+    target_ids = id or ids
+    if not target_ids:
+        raise HTTPException(status_code=400, detail="Query parameter 'id' is required.")
     try:
-        return await looker_native_client.delete_agent(ids, x_looker_token)
+        return await looker_native_client.delete_agent(
+            target_ids, looker_access_token=x_looker_token, fields=fields
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -560,22 +669,10 @@ async def looker_get_agent_lookml(
     agent_id: str,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """GET /api/4.0/agents/lookml/{agent_id} — Export LookML of a User-Defined (UDD) Looker Agent."""
+    """GET /api/4.0/agents/lookml/{agent_id} — Export LookML (`AgentLookml`) of a UDD Looker Agent."""
     try:
-        return await looker_native_client.get_agent_lookml(agent_id, x_looker_token)
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-@app.get("/v1/looker-native/golden-queries/search")
-async def looker_search_golden_queries(
-    question: Optional[str] = None,
-    x_looker_token: Optional[str] = Header(default=None),
-) -> Any:
-    """GET /api/4.0/golden_queries/search — Search Looker Golden Queries."""
-    try:
-        return await looker_native_client.search_golden_queries(
-            question=question, looker_access_token=x_looker_token
+        return await looker_native_client.get_agent_lookml(
+            agent_id, looker_access_token=x_looker_token
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -591,22 +688,7 @@ async def looker_create_golden_query(
         return await looker_native_client.create_golden_query(
             questions=req.questions,
             answer_explore_url=req.answer_explore_url,
-            is_active=req.is_active,
             looker_access_token=x_looker_token,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-
-
-@app.get("/v1/looker-native/golden-queries/{golden_query_id}")
-async def looker_get_golden_query(
-    golden_query_id: str,
-    x_looker_token: Optional[str] = Header(default=None),
-) -> Any:
-    """GET /api/4.0/golden_queries/{golden_query_id}."""
-    try:
-        return await looker_native_client.get_golden_query(
-            golden_query_id, x_looker_token
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -618,37 +700,57 @@ async def looker_update_golden_query(
     updates: dict[str, Any],
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """PATCH /api/4.0/golden_queries/{golden_query_id}."""
+    """PATCH /api/4.0/golden_queries/{golden_query_id} — Update Golden Query questions or Explore URL."""
     try:
         return await looker_native_client.update_golden_query(
-            golden_query_id, updates, x_looker_token
+            golden_query_id, updates, looker_access_token=x_looker_token
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
-@app.delete("/v1/looker-native/golden-queries")
-async def looker_delete_golden_queries(
-    ids: str,
+@app.delete("/v1/looker-native/golden-queries/{golden_query_id}")
+async def looker_delete_golden_query(
+    golden_query_id: str,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """DELETE /api/4.0/golden_queries?ids=..."""
+    """DELETE /api/4.0/golden_queries/{golden_query_id} — Delete a Golden Query by ID."""
     try:
-        return await looker_native_client.delete_golden_query(ids, x_looker_token)
+        return await looker_native_client.delete_golden_query(
+            golden_query_id, looker_access_token=x_looker_token
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.get("/v1/looker-native/conversations/search")
 async def looker_search_conversations(
+    id: Optional[str] = None,
     agent_id: Optional[str] = None,
     category: Optional[str] = None,
+    name: Optional[str] = None,
+    deleted: Optional[bool] = None,
+    filter_or: Optional[bool] = None,
+    fields: Optional[str] = None,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
+    sorts: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """GET /api/4.0/conversations/search — Search Looker-native Conversations."""
+    """GET /api/4.0/conversations/search — Search Looker-native Conversations (`explore`, `dashboard`)."""
     try:
         return await looker_native_client.search_conversations(
-            agent_id=agent_id, category=category, looker_access_token=x_looker_token
+            id=id,
+            agent_id=agent_id,
+            category=category,
+            name=name,
+            deleted=deleted,
+            filter_or=filter_or,
+            fields=fields,
+            limit=limit,
+            offset=offset,
+            sorts=sorts,
+            looker_access_token=x_looker_token,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -657,6 +759,7 @@ async def looker_search_conversations(
 @app.post("/v1/looker-native/conversations")
 async def looker_create_conversation(
     req: LookerNativeCreateConversationRequest,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """POST /api/4.0/conversations — Create a Looker-native Conversation."""
@@ -666,6 +769,8 @@ async def looker_create_conversation(
             agent_id=req.agent_id,
             sources=req.sources,
             category=req.category,
+            deleted=req.deleted,
+            fields=fields,
             looker_access_token=x_looker_token,
         )
     except Exception as exc:
@@ -675,12 +780,13 @@ async def looker_create_conversation(
 @app.get("/v1/looker-native/conversations/{conversation_id}")
 async def looker_get_conversation(
     conversation_id: str,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """GET /api/4.0/conversations/{conversation_id}."""
     try:
         return await looker_native_client.get_conversation(
-            conversation_id, x_looker_token
+            conversation_id, looker_access_token=x_looker_token, fields=fields
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -690,12 +796,13 @@ async def looker_get_conversation(
 async def looker_update_conversation(
     conversation_id: str,
     updates: dict[str, Any],
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """PATCH /api/4.0/conversations/{conversation_id}."""
     try:
         return await looker_native_client.update_conversation(
-            conversation_id, updates, x_looker_token
+            conversation_id, updates, looker_access_token=x_looker_token, fields=fields
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -703,12 +810,25 @@ async def looker_update_conversation(
 
 @app.delete("/v1/looker-native/conversations")
 async def looker_delete_conversations(
-    ids: str,
+    id: Optional[str] = Query(
+        default=None,
+        description="Looker Conversation ID or comma-separated list of IDs (official Looker `?id=...` param).",
+    ),
+    ids: Optional[str] = Query(
+        default=None,
+        description="Deprecated alias for `id`.",
+    ),
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """DELETE /api/4.0/conversations?ids=..."""
+    """DELETE /api/4.0/conversations?id=..."""
+    target_ids = id or ids
+    if not target_ids:
+        raise HTTPException(status_code=400, detail="Query parameter 'id' is required.")
     try:
-        return await looker_native_client.delete_conversation(ids, x_looker_token)
+        return await looker_native_client.delete_conversation(
+            target_ids, looker_access_token=x_looker_token, fields=fields
+        )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
@@ -716,12 +836,13 @@ async def looker_delete_conversations(
 @app.get("/v1/looker-native/conversations/{conversation_id}/messages")
 async def looker_list_conversation_messages(
     conversation_id: str,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """GET /api/4.0/conversations/{conversation_id}/messages — Get all messages in a Looker conversation."""
     try:
         return await looker_native_client.all_conversation_messages(
-            conversation_id, x_looker_token
+            conversation_id, looker_access_token=x_looker_token, fields=fields
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -730,13 +851,17 @@ async def looker_list_conversation_messages(
 @app.post("/v1/looker-native/conversations/{conversation_id}/messages")
 async def looker_create_conversation_message(
     conversation_id: str,
-    body: dict[str, Any],
+    req: LookerNativeCreateMessagesRequest,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """POST /api/4.0/conversations/{conversation_id}/messages."""
+    """POST /api/4.0/conversations/{conversation_id}/messages — Persist `WriteConversationMessages`."""
     try:
         return await looker_native_client.create_conversation_message(
-            conversation_id, body, x_looker_token
+            conversation_id,
+            req.messages,
+            looker_access_token=x_looker_token,
+            fields=fields,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -746,12 +871,16 @@ async def looker_create_conversation_message(
 async def looker_get_conversation_message(
     conversation_id: str,
     message_id: str,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """GET /api/4.0/conversations/{conversation_id}/messages/{message_id}."""
     try:
         return await looker_native_client.get_conversation_message(
-            conversation_id, message_id, x_looker_token
+            conversation_id,
+            message_id,
+            looker_access_token=x_looker_token,
+            fields=fields,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -761,28 +890,67 @@ async def looker_get_conversation_message(
 async def looker_update_conversation_message(
     conversation_id: str,
     message_id: str,
-    updates: dict[str, Any],
+    req: LookerNativeUpdateMessageRequest,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """PATCH /api/4.0/conversations/{conversation_id}/messages/{message_id}."""
     try:
         return await looker_native_client.update_conversation_message(
-            conversation_id, message_id, updates, x_looker_token
+            conversation_id=conversation_id,
+            message_id=message_id,
+            message_content=req.message,
+            message_type=req.type,
+            looker_access_token=x_looker_token,
+            fields=fields,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.delete("/v1/looker-native/conversations/{conversation_id}/messages")
+async def looker_delete_conversation_messages(
+    conversation_id: str,
+    id: Optional[str] = Query(
+        default=None,
+        description="Message ID or comma-separated list of message IDs (official Looker `?id=...` param).",
+    ),
+    ids: Optional[str] = Query(
+        default=None,
+        description="Deprecated alias for `id`.",
+    ),
+    fields: Optional[str] = None,
+    x_looker_token: Optional[str] = Header(default=None),
+) -> Any:
+    """DELETE /api/4.0/conversations/{conversation_id}/messages?id=..."""
+    target_ids = id or ids
+    if not target_ids:
+        raise HTTPException(status_code=400, detail="Query parameter 'id' is required.")
+    try:
+        return await looker_native_client.delete_conversation_message(
+            conversation_id,
+            target_ids,
+            looker_access_token=x_looker_token,
+            fields=fields,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @app.delete("/v1/looker-native/conversations/{conversation_id}/messages/{message_id}")
-async def looker_delete_conversation_message(
+async def looker_delete_single_conversation_message(
     conversation_id: str,
     message_id: str,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """DELETE /api/4.0/conversations/{conversation_id}/messages/{message_id}."""
+    """Convenience alias for `DELETE /api/4.0/conversations/{conversation_id}/messages?id={message_id}`."""
     try:
         return await looker_native_client.delete_conversation_message(
-            conversation_id, message_id, x_looker_token
+            conversation_id,
+            message_id,
+            looker_access_token=x_looker_token,
+            fields=fields,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -794,12 +962,16 @@ async def looker_delete_conversation_message(
 async def looker_get_message_responses(
     conversation_id: str,
     user_message_id: str,
+    fields: Optional[str] = None,
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
     """GET /api/4.0/conversations/{conversation_id}/messages/{user_message_id}/responses."""
     try:
         return await looker_native_client.get_conversation_message_responses(
-            conversation_id, user_message_id, x_looker_token
+            conversation_id,
+            user_message_id,
+            looker_access_token=x_looker_token,
+            fields=fields,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -808,17 +980,65 @@ async def looker_get_message_responses(
 @app.post("/v1/looker-native/chat")
 async def looker_native_chat(
     req: LookerNativeChatRequest,
+    authorization: Optional[str] = Header(default=None),
     x_looker_token: Optional[str] = Header(default=None),
 ) -> Any:
-    """POST /api/4.0/conversational_analytics/chat — Execute a chat turn via Looker's native engine."""
+    """POST /api/4.0/conversational_analytics/chat — Execute a chat turn via Looker's native engine.
+
+    When `persist_messages=true` (default), automatically persists the user prompt and returned
+    system messages via `POST /api/4.0/conversations/{conversation_id}/messages`.
+    """
+    try:
+        screen_prompt_with_model_armor(
+            user_prompt=req.user_message,
+            user_google_access_token=authorization,
+        )
+    except PromptSecurityViolationError as sec_exc:
+        raise HTTPException(status_code=400, detail=str(sec_exc)) from sec_exc
+
     try:
         return await looker_native_client.conversational_analytics_chat(
             conversation_id=req.conversation_id,
             user_message=req.user_message,
+            thinking_mode=req.thinking_mode,
+            persist_messages=req.persist_messages,
             looker_access_token=x_looker_token,
         )
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@app.post("/v1/looker-native/chat/stream")
+async def looker_native_chat_stream(
+    req: LookerNativeChatRequest,
+    authorization: Optional[str] = Header(default=None),
+    x_looker_token: Optional[str] = Header(default=None),
+) -> StreamingResponse:
+    """Stream `POST /api/4.0/conversational_analytics/chat` as real-time Server-Sent Events (SSE)."""
+    try:
+        screen_prompt_with_model_armor(
+            user_prompt=req.user_message,
+            user_google_access_token=authorization,
+        )
+    except PromptSecurityViolationError as sec_exc:
+        raise HTTPException(status_code=400, detail=str(sec_exc)) from sec_exc
+
+    sse_headers = {
+        "Cache-Control": "no-cache, no-transform",
+        "X-Accel-Buffering": "no",
+        "Connection": "keep-alive",
+    }
+    return StreamingResponse(
+        stream_looker_native_chat_sse(
+            conversation_id=req.conversation_id,
+            question=req.user_message,
+            thinking_mode=req.thinking_mode,
+            persist_messages=req.persist_messages,
+            looker_user_access_token=x_looker_token,
+        ),
+        media_type="text/event-stream",
+        headers=sse_headers,
+    )
 
 
 # ---------------------------------------------------------------------------

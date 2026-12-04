@@ -23,8 +23,9 @@
 `templates/option-2-ca-api-backend` supports both official Conversational Analytics API engines behind unified `POST /v1/chat/stream` (SSE) and `POST /v1/chat` (JSON) endpoints. When using **Looker** as a data source (`CA_DATASOURCE_TYPE=looker`), operators configure `LOOKER_CA_ENGINE` in `.env`:
 1. **Engine 1 — Google Cloud Conversational Analytics API (`LOOKER_CA_ENGINE=gcp_ca_api` $\rightarrow$ `geminidataanalytics.googleapis.com` via `app/agent_manager.py` & `app/streaming.py`):**
    - Connects to **BigQuery**, **Looker Explores** (up to 5 Explores per Data Agent via `LookerExploreReferences` + `ChatRequest.credentials`), **Looker Studio**, **AlloyDB**, **Cloud SQL**, and **Spanner**.
-2. **Engine 2 — Native Looker 4.0 Conversational Analytics API (`LOOKER_CA_ENGINE=looker_api` $\rightarrow$ `/api/4.0/conversational_analytics/chat` via `app/looker_native_ca.py` & `stream_looker_native_chat_sse`):**
-   - Streams directly against `/api/4.0/conversational_analytics/chat` (and exposes all **21** Looker 4.0 Conversational Analytics REST endpoints under `/v1/looker-native/*`), inheriting native Looker `user_attributes`, row-level `access_filter`, and `access_grant` rules while emitting the exact same SSE events (`thought`, `data_query`, `data_result`, `chart_result`, `final_response`).
+2. **Engine 2 — Native Looker 4.0 Conversational Analytics API (`LOOKER_CA_ENGINE=looker_api` $\rightarrow$ `/api/4.0/conversational_analytics/chat`, API `4.0.26.24` via `app/looker_native_ca.py` & `stream_looker_native_chat_sse`):**
+   - Streams incrementally via `httpx.AsyncClient.stream("POST", ...)` against `/api/4.0/conversational_analytics/chat` (supporting `thinking_mode`: `"FAST"` default | `"THINKING"`, Explore & Dashboard Agents, Python Code Interpreter `AnalysisMessage` blocks, and Looker Explore deep-link URLs) and exposes all **21** official Looker 4.0.26.24 `ConversationalAnalytics` endpoints under `/v1/looker-native/*` (plus `POST /v1/looker-native/chat/stream`), inheriting native Looker `user_attributes`, row-level `access_filter`, and `access_grant` rules while emitting the exact same SSE events (`thought`, `progress`, `schema_resolved`, `data_query`, `generated_sql`, `data_result`, `analysis`, `chart_result`, `final_response`).
+   - **Mandatory Turn Persistence (`LOOKER_AUTO_PERSIST_MESSAGES=true`):** Because Looker's `POST /api/4.0/conversational_analytics/chat` endpoint does **not** auto-persist messages, `stream_looker_native_chat_sse` automatically persists the user prompt and all non-error `ChatMessage` system responses via `POST /api/4.0/conversations/{conversation_id}/messages` (`WriteConversationMessages`) upon stream completion so multi-turn memory is preserved natively inside Looker.
 
 ---
 
@@ -50,14 +51,14 @@ flowchart LR
 ```
 
 ### 2.1 Core FastAPI Endpoints & Configuration Separation (`app/main.py` & `app/config.py`)
-* **Server Environment Config (`.env` / `app/config.py`)**: Controls `CA_DATASOURCE_TYPE` (`bigquery`|`looker`), `LOOKER_CA_ENGINE` (`gcp_ca_api`|`looker_api`), `CA_DEFAULT_MODE` (`stateful`|`stateless_agent`|`inline`), `CA_THINKING_MODE` (`THINKING`|`FAST`), `CA_SYSTEM_INSTRUCTION`, `CA_ENABLE_PYTHON_ANALYSIS`, `BQ_MAX_BILLED_BYTES`, `LOOKER_ENABLE_DEV_MODE`, and `DB_PARAMETERIZED_SECURE_VIEWS_ONLY`.
+* **Server Environment Config (`.env` / `app/config.py`)**: Controls `CA_DATASOURCE_TYPE` (`bigquery`|`looker`), `LOOKER_CA_ENGINE` (`gcp_ca_api`|`looker_api`), `LOOKER_AUTO_PERSIST_MESSAGES` (`true`|`false`), `CA_DEFAULT_MODE` (`stateful`|`stateless_agent`|`inline`), `CA_THINKING_MODE` (`THINKING`|`FAST`), `CA_SYSTEM_INSTRUCTION`, `CA_ENABLE_PYTHON_ANALYSIS`, `BQ_MAX_BILLED_BYTES`, `LOOKER_ENABLE_DEV_MODE`, and `DB_PARAMETERIZED_SECURE_VIEWS_ONLY`.
 * **HTTP Headers**: Per-user OAuth tokens are passed strictly via `Authorization: Bearer <google-token>` and `X-Looker-Token: <looker-token>` (never in JSON request bodies).
 * `GET /healthz` & `GET /metrics`: Liveness probe and live P50/P95 route latency histograms.
 * `POST /v1/agents`, `GET /v1/agents`, `DELETE /v1/agents/{agent_id}`, `POST /v1/agents/{agent_id}/share`: Admin provisioning endpoints to create, update, list, or IAM-share a cloud-persisted `DataAgent` (`DataAgentServiceClient`) with authored `system_instruction_yaml`, `example_queries`, and BigQuery/Looker `DatasourceReferences`.
 * `POST /v1/conversations`, `GET /v1/conversations/{id}/messages`, `DELETE /v1/conversations/{id}`: Manages persistent multi-turn `Conversation` resources in Google Cloud (`projects/{project}/locations/global/conversations/{conversation_id}`).
 * `POST /v1/chat/stream` & `POST /v1/chat`: Accept `{question, conversation_id, agent_id?, thinking_mode?}` and either stream Server-Sent Events (SSE) in real time or return an aggregated JSON response.
 * `POST /v1/db/query-data`: Calls `v1beta:queryData` for operational databases (`AlloyDB`, `Spanner`, `Cloud SQL`) with server-enforced `DB_PARAMETERIZED_SECURE_VIEWS_ONLY=true`.
-* `/v1/looker-native/*`: All **21** Looker 4.0 native REST endpoints for Looker Agents, Golden Queries, Conversations, Messages, and Chat.
+* `/v1/looker-native/*`: All **21** official Looker API `4.0.26.24` `ConversationalAnalytics` endpoints (Explore & Dashboard Agents, LookML UDD export, Golden Queries, Conversations, Messages & Responses, and JSON + SSE streaming Chat at `/v1/looker-native/chat` and `/v1/looker-native/chat/stream`).
 
 ---
 
@@ -96,7 +97,7 @@ Unlike Option 3 (which self-hosts an ADK `Runner` and stores sessions/vectors in
 
 | Memory Mode | Configuration (`CA_DEFAULT_MODE`) | How Multi-Turn Context Is Persisted | Retention & Deletion Policy |
 | :--- | :--- | :--- | :--- |
-| **1. Stateful Cloud-Managed Mode (Recommended)** | `CA_DEFAULT_MODE=stateful` | Backend passes `ConversationReference(conversation="projects/{p}/locations/global/conversations/{id}")` (or Looker `/api/4.0/conversations/{id}`). Google Cloud / Looker automatically appends each user prompt, SQL query, data table, and final response to the managed conversation thread. | Retained by Google Cloud until **365 days of inactivity** or explicit `DELETE /v1/conversations/{id}` (`delete_conversation`) API call. |
+| **1. Stateful Cloud-Managed Mode (Recommended)** | `CA_DEFAULT_MODE=stateful` | Backend passes `ConversationReference(conversation="projects/{p}/locations/global/conversations/{id}")` for GCP CA API (Google Cloud auto-appends each turn), or Looker `/api/4.0/conversations/{id}` with automatic post-turn `POST /api/4.0/conversations/{id}/messages` persistence (`LOOKER_AUTO_PERSIST_MESSAGES=true`) for Native Looker 4.0. | Retained by Google Cloud until **365 days of inactivity** or explicit `DELETE /v1/conversations/{id}` (`delete_conversation`) / `DELETE /v1/looker-native/conversations?id=...`. |
 | **2. Stateless Client-Managed Mode** | `CA_DEFAULT_MODE=stateless_agent` or `inline` | Backend sends the prior turn array in `messages` along with `DataAgentContext` or `InlineContext`. | Zero server-side conversation storage in Google Cloud (`roles/geminidataanalytics.dataAgentStatelessUser`). |
 
 ---
@@ -168,6 +169,7 @@ templates/option-2-ca-api-backend/
 ├── infra/terraform/
 │   └── main.tf                  # Cloud Run v2, Secret Manager & least-privilege IAM
 ├── tests/
+│   ├── test_looker_native_ca.py
 │   └── test_streaming_and_memory.py
 ├── Dockerfile
 ├── Makefile

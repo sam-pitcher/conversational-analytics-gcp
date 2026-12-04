@@ -57,3 +57,8 @@
 
 - Added [architecture/tdd_blueprint_and_authoring_guide.md](architecture/tdd_blueprint_and_authoring_guide.md) (`Playbook`) defining Track A (Option 1 OOTB), Track B (Option 2 Direct CA API Backend), and Track C (Option 3 Custom ADK Multi-Agent Platform) TDD blueprints.
 - Added [references/skills/write-ca-tdd.md](references/skills/write-ca-tdd.md) (`Playbook`) and [references/skills/assess-and-setup-option.md](references/skills/assess-and-setup-option.md) (`Playbook`) for enterprise option qualification, TDD authoring, and production setup.
+
+## 2026-11-26
+
+- **Update**: Upgraded [option_2_ca_api/looker_native_ca_api.md](option_2_ca_api/looker_native_ca_api.md), [option_2_ca_api/streaming_and_chart_rendering.md](option_2_ca_api/streaming_and_chart_rendering.md), [memory/ca_api_session_and_context.md](memory/ca_api_session_and_context.md), and [option_2_ca_api/index.md](option_2_ca_api/index.md) to Looker API `4.0.26.24` (`ConversationalAnalytics`) and official best practices (`ca-apis-in-looker-api-best-practices`): incremental HTTP streaming on `POST /api/4.0/conversational_analytics/chat`, mandatory post-turn message persistence via `POST /api/4.0/conversations/{id}/messages` (`WriteConversationMessages`), `thinking_mode` (`FAST` default vs `THINKING`), Dashboard Agents (`dashboard_id`, `project_name`), Python Code Interpreter `AnalysisMessage` parsing, read-only `GoldenQuery.is_active` (50/agent cap), and official `?id=...` query parameter on batch `DELETE` endpoints.
+- **Update**: Fixed Pattern 2 cross-link in [architecture/decision_matrix.md](architecture/decision_matrix.md) to point to [option_2_ca_api/looker_native_ca_api.md](option_2_ca_api/looker_native_ca_api.md).

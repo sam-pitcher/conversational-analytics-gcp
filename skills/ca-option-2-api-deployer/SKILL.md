@@ -16,7 +16,7 @@ Use this skill to configure, spin up locally, test, and deploy [`templates/optio
 * **Zero Backend Knowledge Catalog API / MCP Calls:** The managed `chat` and `queryData` endpoints automatically resolve Knowledge Catalog metadata, BigQuery Data Insights, Business Glossaries, and Context Sets in the background under the caller's IAM identity.
 * **Dual Looker Engine Selection (`LOOKER_CA_ENGINE`):** When `CA_DATASOURCE_TYPE=looker`, users can choose:
   - `LOOKER_CA_ENGINE=gcp_ca_api`: Calls `geminidataanalytics.googleapis.com` (`DataChatServiceAsyncClient.chat`) with `LookerExploreReference`.
-  - `LOOKER_CA_ENGINE=looker_api`: Calls Looker's native `/api/4.0/conversational_analytics/chat` API ([`app/looker_native_ca.py`](templates/option-2-ca-api-backend/app/looker_native_ca.py)).
+  - `LOOKER_CA_ENGINE=looker_api`: Streams Looker's native `4.0.26.24` `/api/4.0/conversational_analytics/chat` endpoint ([`app/looker_native_ca.py`](templates/option-2-ca-api-backend/app/looker_native_ca.py)) with `thinking_mode` (`"FAST"` default | `"THINKING"`) and automatically persists user + system messages via `POST /api/4.0/conversations/{conversation_id}/messages` (`LOOKER_AUTO_PERSIST_MESSAGES=true`) so multi-turn context is preserved.
 
 ## 2. Configure [`.env`](templates/option-2-ca-api-backend/.env)
 
@@ -31,11 +31,13 @@ Copy [`.env.example`](templates/option-2-ca-api-backend/.env.example) to `.env`:
   ```ini
   GCP_PROJECT_ID=your-gcp-project-id
   CA_DATASOURCE_TYPE=looker
-  LOOKER_CA_ENGINE=gcp_ca_api   # or "looker_api"
+  LOOKER_CA_ENGINE=gcp_ca_api        # or "looker_api"
   LOOKER_INSTANCE_URI=https://your-instance.looker.app
   LOOKER_MODEL=thelook
   LOOKER_EXPLORE=order_items
-  LOOKER_AUTH_TYPE=api_key      # or "oauth" (pass X-Looker-Token header)
+  LOOKER_AGENT_ID=                   # Optional Looker-native Agent UUID for looker_api
+  LOOKER_AUTO_PERSIST_MESSAGES=true  # Required for multi-turn memory with looker_api
+  LOOKER_AUTH_TYPE=api_key           # or "oauth" (pass X-Looker-Token header)
   LOOKER_CLIENT_ID=...
   LOOKER_CLIENT_SECRET=...
   ```
@@ -43,12 +45,12 @@ Copy [`.env.example`](templates/option-2-ca-api-backend/.env.example) to `.env`:
 ## 3. Separation of Concerns: `.env` vs. HTTP Headers vs. Request Payloads
 
 * **Environment Variables (`.env` / [`app/config.py`](templates/option-2-ca-api-backend/app/config.py)):**
-  - Controls all deployment and security settings: `CA_DATASOURCE_TYPE` (`bigquery` | `looker`), `LOOKER_CA_ENGINE` (`gcp_ca_api` | `looker_api`), `CA_DEFAULT_MODE` (`stateful` | `stateless_agent` | `inline`), `CA_THINKING_MODE` (`THINKING` | `FAST`), `CA_SYSTEM_INSTRUCTION`, `CA_ENABLE_PYTHON_ANALYSIS`, `BQ_MAX_BILLED_BYTES`, `LOOKER_ENABLE_DEV_MODE`, `DB_PARAMETERIZED_SECURE_VIEWS_ONLY`, and `ENABLE_BQ_LOGGING`.
+  - Controls all deployment and security settings: `CA_DATASOURCE_TYPE` (`bigquery` | `looker`), `LOOKER_CA_ENGINE` (`gcp_ca_api` | `looker_api`), `LOOKER_AUTO_PERSIST_MESSAGES` (`true` | `false`), `CA_DEFAULT_MODE` (`stateful` | `stateless_agent` | `inline`), `CA_THINKING_MODE` (`THINKING` | `FAST`), `CA_SYSTEM_INSTRUCTION`, `CA_ENABLE_PYTHON_ANALYSIS`, `BQ_MAX_BILLED_BYTES`, `LOOKER_ENABLE_DEV_MODE`, `DB_PARAMETERIZED_SECURE_VIEWS_ONLY`, and `ENABLE_BQ_LOGGING`.
 * **HTTP Headers:**
   - Per-user OAuth credentials are passed strictly via `Authorization: Bearer <google-token>` and `X-Looker-Token: <looker-token>` (never in JSON request bodies).
-* **Admin Agent Provisioning (`POST /v1/agents`):**
-  - Authors `system_instruction_yaml`, `example_queries`, and `publish_to_prod` on the cloud-persisted `DataAgent`.
-* **User Chat Requests (`POST /v1/chat/stream` for SSE & `POST /v1/chat` for JSON):**
+* **Admin Agent Provisioning (`POST /v1/agents` or `/v1/looker-native/agents`):**
+  - Authors `system_instruction_yaml`, `example_queries`, and `publish_to_prod` on a GCP `DataAgent` (or Explore/Dashboard Agents & `/v1/looker-native/golden-queries` directly on Looker 4.0).
+* **User Chat Requests (`POST /v1/chat/stream`, `POST /v1/chat`, or `POST /v1/looker-native/chat/stream`):**
   - Accepts only `question`, `conversation_id`, and optional `agent_id` or `thinking_mode` (`"FAST"` | `"THINKING"`).
 
 ## 4. Run & Verify Locally

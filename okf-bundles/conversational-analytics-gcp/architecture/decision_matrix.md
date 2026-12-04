@@ -61,7 +61,7 @@ The following matrix maps all eleven official Google Cloud integration patterns 
 | Integration Pattern | Option | Complexity | Agent Governance | Access Control | Multi-Agent | Streaming | Portability |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **1. Native UI & Looker Iframe Embed** | [Option 1](/option_1_ootb/looker_conversational_analytics.md) | Low | Managed in Looker / BQ | Looker / BQ IAM | No | Built-in | Looker / BQ only |
-| **2. Looker API & SDKs (`ConversationalAnalytics`)** | [Option 2](/option_1_ootb/looker_conversational_analytics.md) | Medium | Managed in Looker | Looker only | No | Built-in | Looker only |
+| **2. Looker API & SDKs (`ConversationalAnalytics`)** | [Option 2](/option_2_ca_api/looker_native_ca_api.md) | Medium | Managed in Looker | Looker only | No | Built-in | Looker only |
 | **3. CA API with Looker Source** | [Option 2](/option_2_ca_api/ca_api_overview.md) | Varies | Managed through CA API | Looker + GCP IAM | Yes | Yes | Any Google Cloud surface |
 | **4. Single-Agent (Direct CA API)** | [Option 2](/option_2_ca_api/ca_api_overview.md) | Medium | Managed through CA API | GCP IAM + Data Source | No | Yes | Any Google Cloud surface |
 | **5. Custom Orchestrator (Function Calling)** | [Option 3](/option_3_custom_agent/custom_agent_architecture.md) | High | Managed through CA API | GCP IAM | Manual | Manual | Any Google Cloud surface |

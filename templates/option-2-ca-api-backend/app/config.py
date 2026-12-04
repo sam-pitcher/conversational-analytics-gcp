@@ -50,13 +50,16 @@ class Settings(BaseSettings):
     # Looker settings
     # Engine selection when CA_DATASOURCE_TYPE=looker:
     #   - "gcp_ca_api": Calls geminidataanalytics.googleapis.com with LookerExploreReference
-    #   - "looker_api": Calls Looker's native /api/4.0/conversational_analytics/chat endpoint
+    #   - "looker_api": Calls Looker's native /api/4.0/conversational_analytics/chat streaming endpoint
     looker_ca_engine: Literal["gcp_ca_api", "looker_api"] = "gcp_ca_api"
     looker_instance_uri: str = ""
     looker_model: str = ""
     looker_explore: str = ""
     looker_agent_id: str = ""
     looker_enable_dev_mode: bool = False
+    # Looker 4.0 POST /conversational_analytics/chat does NOT auto-persist turns;
+    # keep enabled so the backend calls POST /conversations/{id}/messages after each turn.
+    looker_auto_persist_messages: bool = True
     looker_auth_type: Literal["oauth", "api_key"] = "api_key"
     looker_client_id: str = ""
     looker_client_secret: str = ""

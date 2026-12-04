@@ -23,6 +23,11 @@ sources:
     title: Troubleshoot Conversational Analytics API errors
     author: google-cloud-docs/1.0
     last_modified: 2026-10-20T00:00:00Z
+  - id: looker-ca-best-practices
+    resource: https://docs.cloud.google.com/looker/docs/best-practices/ca-apis-in-looker-api-best-practices
+    title: Best practices for using the ConversationalAnalytics API endpoints in Looker's API
+    author: google-cloud-docs/1.0
+    last_modified: 2026-11-20T00:00:00Z
 ---
 
 # Why You Should Always Use the gRPC Python SDK for Streaming
@@ -73,6 +78,16 @@ def extract_vega_spec(chart_msg) -> dict | None:
     return None
 ```
 
+# Streaming with Native Looker 4.0 (`/api/4.0/conversational_analytics/chat`)
+
+When `LOOKER_CA_ENGINE=looker_api`, Looker's `POST /api/4.0/conversational_analytics/chat` endpoint streams `ChatMessage` JSON objects over HTTP chunked transfer encoding (streamed JSON array or NDJSON).[^looker-ca-best-practices]
+
+* **Direct HTTP Streaming:** Not all Looker SDK languages support streaming natively; if real-time "thinking" feedback is needed, stream via direct HTTP (`httpx.AsyncClient.stream("POST", ...)` in `templates/option-2-ca-api-backend/app/looker_native_ca.py`) and incrementally extract balanced top-level `{...}` JSON objects from the incoming byte stream.[^looker-ca-best-practices]
+* **Additional `AnalysisMessage` (Python Code Interpreter) Payload:** When `code_interpreter: true` is enabled on a Looker Agent, `systemMessage.analysis` emits `query` (`question`, `dataResultNames`) and `progressEvent` (`plannerReasoning`, `coderInstruction`, `code`, `executionOutput`, `executionError`, `resultNaturalLanguage`, `resultCsvData`, and `resultVegaChartJson`). Parse `resultVegaChartJson` as JSON into a standard `chart_result` Vega-Lite spec.
+* **Explore Deep-Link Generation:** When `systemMessage.data.query.looker` is present (`model`, `view`/`explore`, `fields`, `filters`, `sorts`, `limit`), construct a live Looker Explore URL (`/explore/{model}/{explore}?fields=...&f[...]=...`) for one-click drill-through.
+* **Post-Stream Persistence:** Collect all non-error `ChatMessage` objects during the stream and persist both the `user` prompt and `system` messages via `POST /api/4.0/conversations/{conversation_id}/messages` immediately upon stream completion.[^looker-ca-best-practices]
+
 [^ca-render-viz]: Render an agent response as a visualization
 [^ca-render-looker]: Render agent responses for Looker data sources
 [^ca-troubleshoot]: Troubleshoot Conversational Analytics API errors
+[^looker-ca-best-practices]: Best practices for using the ConversationalAnalytics API endpoints in Looker's API

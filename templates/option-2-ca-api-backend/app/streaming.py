@@ -210,20 +210,40 @@ async def stream_looker_native_chat_sse(
     conversation_id: str,
     question: str,
     agent_id: Optional[str] = None,
+    thinking_mode: Optional[str] = None,
+    persist_messages: Optional[bool] = None,
     looker_user_access_token: Optional[str] = None,
     cfg: Settings = settings,
 ) -> AsyncIterator[str]:
     """Stream a Looker query via Native Looker 4.0 `/api/4.0/conversational_analytics/chat` as SSE.
 
-    Used when `CA_DATASOURCE_TYPE=looker` and `LOOKER_CA_ENGINE=looker_api`.
+    Used when `CA_DATASOURCE_TYPE=looker` and `LOOKER_CA_ENGINE=looker_api`, or directly via
+    `POST /v1/looker-native/chat/stream`.
+
+    Implements official Looker API 4.0 best practices:
+    1. True incremental HTTP streaming of `ChatMessage` JSON chunks into SSE events.
+    2. Optional `thinking_mode` (`"FAST"` | `"THINKING"`; Looker defaults to `"FAST"`).
+    3. Post-turn persistence of the user prompt and all non-error system messages via
+       `POST /api/4.0/conversations/{conversation_id}/messages` so multi-turn memory is preserved.
     """
+    from datetime import datetime, timezone
+    import logging
     import threading
     import time
     from app.looker_native_ca import looker_native_client, parse_looker_chat_to_sse_events
 
+    logger = logging.getLogger(__name__)
     start_ts = time.perf_counter()
+    turn_timestamp = datetime.now(timezone.utc).isoformat()
     final_text_chunks: list[str] = []
     generated_sql_queries: list[str] = []
+    collected_system_messages: list[dict[str, Any]] = []
+
+    raw_thinking = (thinking_mode if thinking_mode is not None else cfg.ca_thinking_mode).upper()
+    resolved_thinking = raw_thinking if raw_thinking in ("FAST", "THINKING") else None
+    should_persist = (
+        persist_messages if persist_messages is not None else cfg.looker_auto_persist_messages
+    )
 
     try:
         looker_conv_id = await looker_native_client.ensure_conversation(
@@ -231,19 +251,51 @@ async def stream_looker_native_chat_sse(
             agent_id=agent_id,
             looker_access_token=looker_user_access_token,
         )
-        raw_response = await looker_native_client.conversational_analytics_chat(
+        async for raw_chunk in looker_native_client.stream_conversational_analytics_chat(
             conversation_id=looker_conv_id,
             user_message=question,
+            thinking_mode=resolved_thinking,  # type: ignore[arg-type]
             looker_access_token=looker_user_access_token,
-        )
-        events = parse_looker_chat_to_sse_events(raw_response)
-        for ev in events:
-            if ev["event"] == "final_response":
-                final_text_chunks.append(ev["data"]["text"])
-            elif ev["event"] == "generated_sql":
-                generated_sql_queries.append(ev["data"]["sql"])
-            payload = json.dumps(ev["data"], default=str)
-            yield f"event: {ev['event']}\ndata: {payload}\n\n"
+        ):
+            if isinstance(raw_chunk, dict) and "error" not in raw_chunk:
+                collected_system_messages.append(raw_chunk)
+
+            events = parse_looker_chat_to_sse_events(
+                raw_chunk,
+                looker_instance_uri=cfg.looker_instance_uri,
+            )
+            for ev in events:
+                if ev["event"] == "final_response":
+                    final_text_chunks.append(ev["data"]["text"])
+                elif ev["event"] == "generated_sql":
+                    generated_sql_queries.append(ev["data"]["sql"])
+                payload = json.dumps(ev["data"], default=str)
+                yield f"event: {ev['event']}\ndata: {payload}\n\n"
+
+        persisted = False
+        if should_persist and collected_system_messages:
+            try:
+                await looker_native_client.persist_turn_messages(
+                    conversation_id=looker_conv_id,
+                    user_message=question,
+                    system_messages=collected_system_messages,
+                    timestamp=turn_timestamp,
+                    looker_access_token=looker_user_access_token,
+                )
+                persisted = True
+            except Exception as persist_exc:
+                logger.warning(
+                    "Failed to persist Looker conversation %s messages: %s",
+                    looker_conv_id,
+                    persist_exc,
+                )
+                warn_payload = json.dumps(
+                    {
+                        "message": f"Turn answered but failed to persist history to Looker: {persist_exc}",
+                        "conversation_id": looker_conv_id,
+                    }
+                )
+                yield f"event: warning\ndata: {warn_payload}\n\n"
 
         final_answer = "\n".join(final_text_chunks)
         total_duration_sec = round(time.perf_counter() - start_ts, 3)
@@ -265,6 +317,8 @@ async def stream_looker_native_chat_sse(
                             "datasource_type": "looker",
                             "looker_ca_engine": "looker_api",
                             "looker_conversation_id": looker_conv_id,
+                            "thinking_mode": resolved_thinking or "FAST",
+                            "messages_persisted": persisted,
                         },
                     )
                 except Exception:
@@ -272,7 +326,13 @@ async def stream_looker_native_chat_sse(
 
             threading.Thread(target=_bg_log, daemon=True).start()
 
-        yield "event: done\ndata: {}\n\n"
+        done_payload = json.dumps(
+            {
+                "conversation_id": looker_conv_id,
+                "persisted": persisted,
+            }
+        )
+        yield f"event: done\ndata: {done_payload}\n\n"
     except Exception as exc:
         err_payload = json.dumps({"message": str(exc)})
         yield f"event: error\ndata: {err_payload}\n\n"

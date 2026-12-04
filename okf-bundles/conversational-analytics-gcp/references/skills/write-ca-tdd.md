@@ -38,7 +38,7 @@ Identify which of the 3 options the user is designing for:
 * **What to include:**
   - Stateless FastAPI SSE proxy (`POST /v1/chat/stream`, `POST /v1/agents`, `POST /v1/conversations`, `POST /v1/db/query-data`, `/v1/looker-native/*`)
   - Dual-Engine support (`DataChatServiceAsyncClient` + Looker 4.0 `ConversationalAnalytics`)
-  - **100% Native CA API Conversation Memory (`ConversationReference`)** managed by Google Cloud (`projects/*/locations/global/conversations/*`) or Looker (`/api/4.0/conversations/*`) — **zero Firestore needed**
+  - **100% Native CA API Conversation Memory (`ConversationReference`)** managed by Google Cloud (`projects/*/locations/global/conversations/*`) or Looker 4.0 (`/api/4.0/conversations/*`, persisting user + system messages via `POST /api/4.0/conversations/{id}/messages` after each streaming `POST /api/4.0/conversational_analytics/chat` turn) — **zero Firestore needed**
   - **Automatic Background Knowledge Catalog Resolution** by the managed `chat` / `queryData` endpoint (reads Knowledge Catalog metadata, BigQuery Data Insights, Business Glossaries, and Context Sets automatically — **zero Knowledge Catalog API or MCP calls from the backend**)
   - Native **Vega-Lite v5** chart streaming from the CA API
   - Per-user OAuth passthrough (`Authorization: Bearer` / `X-Looker-Token`), **Google Cloud Model Armor**, Dual-Export OpenTelemetry Cloud Trace (`init_tracing`), and **LookML Gap Logger** (`app/bq_logger.py`).

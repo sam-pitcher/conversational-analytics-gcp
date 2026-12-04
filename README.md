@@ -24,15 +24,20 @@ python3 scripts/ca_option_advisor.py \
 ### Spin Up Option 2 or Option 3 Locally in 2 Minutes
 
 ```bash
-# Option 2: Direct Conversational Analytics API Backend (Looker or BigQuery)
+# Option 2 (Native Looker 4.0 API — uses your existing Looker Agents/Explores, zero GCP CA API setup):
 cd templates/option-2-ca-api-backend
-cp .env.example .env   # Set GCP_PROJECT_ID and CA_DATASOURCE_TYPE=bigquery|looker
-make setup && make dev # Starts FastAPI SSE backend on http://localhost:8080
+cp .env.example .env   # Set CA_DATASOURCE_TYPE=looker, LOOKER_CA_ENGINE=looker_api, LOOKER_INSTANCE_URI, LOOKER_CLIENT_ID/SECRET (or pass X-Looker-Token)
+make install && make dev # Starts FastAPI SSE backend on http://localhost:8080 (Swagger UI at /docs)
+
+# Option 2 (Google Cloud CA API — BigQuery, Looker Explores, or Cloud Databases):
+cd templates/option-2-ca-api-backend
+cp .env.example .env   # Set GCP_PROJECT_ID and CA_DATASOURCE_TYPE=bigquery|looker (LOOKER_CA_ENGINE=gcp_ca_api)
+make install && make dev # Starts FastAPI SSE backend on http://localhost:8080
 
 # Option 3: Custom Multi-Agent Platform (google-adk + Knowledge Catalog + Looker MCP / BigQuery SQL)
 cd templates/option-3-custom-agent-backend
 cp .env.example .env   # Set GCP_PROJECT_ID, Looker or BigQuery targets, and Knowledge Catalog settings
-make setup && make dev # Starts custom ADK multi-agent backend on http://localhost:8080
+make install && make dev # Starts custom ADK multi-agent backend on http://localhost:8080
 ```
 
 
@@ -156,11 +161,22 @@ Because **Option 1** runs natively inside Looker (Google Cloud Core), BigQuery S
 ---
 
 ### 3. Option 2: Conversational Analytics API (`CA API`) Boilerplate (`templates/option-2-ca-api-backend/`)
-A production-ready, stateless FastAPI backend for **Option 2** with **zero `google-adk`, zero Firestore, and zero direct Knowledge Catalog API/MCP calls from the backend**:
+A production-ready, stateless FastAPI backend for **Option 2** with **zero `google-adk`, zero Firestore, and zero direct Knowledge Catalog API/MCP calls from the backend**.
+
+#### Choosing Between the Two Option 2 Engines (`LOOKER_CA_ENGINE`)
+| Capability | **Native Looker 4.0 API** (`LOOKER_CA_ENGINE=looker_api`) | **Google Cloud CA API** (`LOOKER_CA_ENGINE=gcp_ca_api`) |
+| :--- | :--- | :--- |
+| **Best For** | Looker-first apps that want **UI-visible Looker Agents**, **Dashboard Agents**, **Explore-URL Golden Queries**, and **LookML UDD export** | Multi-source apps across **BigQuery**, **Looker Explores**, **Looker Studio**, and **AlloyDB / Spanner / Cloud SQL (`queryData`)** |
+| **Underlying API** | Looker API `4.0.26.24` (`/api/4.0/conversational_analytics/chat` + all 21 `ConversationalAnalytics` endpoints) | `geminidataanalytics.googleapis.com` (`DataAgentService`, `DataChatService`) |
+| **Auth Required** | Looker OAuth (`X-Looker-Token`) or Looker API3 keys (`LOOKER_CLIENT_ID` / `LOOKER_CLIENT_SECRET`) — **no GCP CA API IAM required** | Google Cloud IAM (`Authorization: Bearer` / ADC) + Looker credentials when querying Looker |
+| **Multi-Turn Memory** | Stored natively in Looker (`/api/4.0/conversations/*`); backend automatically persists user + system turns via `POST /api/4.0/conversations/{id}/messages` (`LOOKER_AUTO_PERSIST_MESSAGES=true`) | Managed natively by GCP (`ConversationReference` in `locations/global`) or stateless `messages[]` |
+| **Endpoints in Option 2** | Unified `POST /v1/chat/stream` & `/v1/chat` **plus** all 21 direct routes under `/v1/looker-native/*` & `POST /v1/looker-native/chat/stream` | Unified `POST /v1/chat/stream` & `/v1/chat`, `/v1/agents`, `/v1/conversations`, `/v1/db/query-data` |
+
 * **8-Chapter Option 2 (Track B) TDD**: [templates/option-2-ca-api-backend/docs/TECHNICAL_DESIGN_DOCUMENT.md](templates/option-2-ca-api-backend/docs/TECHNICAL_DESIGN_DOCUMENT.md)
+* **Complete Native Looker 4.0 Walkthrough & 21-Endpoint Reference**: [templates/option-2-ca-api-backend/README.md](templates/option-2-ca-api-backend/README.md) and [OKF Native Looker 4.0 CA API Guide](okf-bundles/conversational-analytics-gcp/option_2_ca_api/looker_native_ca_api.md)
 * **Dual Managed CA API Engines**:
   * **Google Cloud CA API (`geminidataanalytics.googleapis.com`)**: `app/agent_manager.py` (Cloud `DataAgent` CRUD & IAM sharing), `app/streaming.py` (SSE streaming of `thought`, `generated_sql`, `data_result`, and native **Vega-Lite** `vega_config` charts), and `app/db_query.py` (`queryData` for AlloyDB, Spanner, Cloud SQL).
-  * **Native Looker 4.0 `ConversationalAnalytics` API (`/api/4.0/...`)**: `app/looker_native_ca.py` implementing all **21** Looker 4.0 endpoints.
+  * **Native Looker 4.0 `ConversationalAnalytics` API (`/api/4.0/...`, v4.0.26.24)**: `app/looker_native_ca.py` implementing all **21** official Looker 4.0 endpoints (Explore & Dashboard Agents, LookML UDD exports, Golden Queries, Conversations, Messages, and true incremental HTTP streaming on `/api/4.0/conversational_analytics/chat` with `thinking_mode` and automatic post-turn persistence via `POST /api/4.0/conversations/{id}/messages`).
 * **100% Native CA API Conversation Memory (`app/memory.py`)**: Uses Google Cloud (`projects/*/locations/global/conversations/*`) or Looker (`/api/4.0/conversations/*`) `ConversationReference` (or stateless `DataAgentContext` / `InlineContext`)—no Firestore needed.
 * **Automatic Background Knowledge Catalog Resolution**: The managed `chat` and `queryData` endpoints automatically consume Knowledge Catalog table/column metadata, Data Insights, Business Glossaries, and Context Sets in the background—requiring zero Knowledge Catalog API or MCP calls from your Option 2 backend.
 * **Per-User OAuth RLS/CLS Passthrough & Security (`app/auth.py` & `app/security/middleware.py`)**: Forwards caller OAuth 2.0 tokens (`Authorization: Bearer` / `X-Looker-Token`) so Looker and BigQuery enforce RLS/CLS per user, plus sliding-window rate limiting and **Google Cloud Model Armor** screening.
