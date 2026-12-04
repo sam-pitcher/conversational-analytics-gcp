@@ -5,7 +5,9 @@ description: >-
   (templates/option-3-custom-agent-backend) with Dual-MCP (Looker MCP + Knowledge Catalog MCP),
   3-Project GCP separation of duties, 3-layer deterministic SQL guardrails, and Two-Tier
   Firestore KNN Vector Memory or Vertex AI Memory Bank.
-  Use when building, testing, or deploying Option 3.
+  Use when building, testing, or deploying the enterprise Option 3 boilerplate.
+  Don't use for quick greenfield prototyping with DataAgentToolset or custom stacks
+  (use conversational-analytics-app).
 ---
 
 # Option 3 Custom `google-adk` Multi-Agent Deployer (`ca-option-3-adk-multi-agent-deployer`)
